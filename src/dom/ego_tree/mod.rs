@@ -17,7 +17,7 @@ pub(crate) enum EgoNodeData {
     },
     Text(StrTendril),
     Comment(StrTendril),
-    Element(Box<EgoElementData>),
+    Element(EgoElementData),
     ProcessingInstruction {
         target: StrTendril,
         contents: StrTendril,

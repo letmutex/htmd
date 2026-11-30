@@ -56,12 +56,12 @@ impl TreeSink for EgoTreeSink {
         } else {
             None
         };
-        tree.orphan(EgoNodeData::Element(Box::new(EgoElementData {
+        tree.orphan(EgoNodeData::Element(EgoElementData {
             name,
             attrs,
             template_contents,
             mathml_annotation_xml_integration_point: flags.mathml_annotation_xml_integration_point,
-        })))
+        }))
         .id()
     }
 

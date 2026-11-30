@@ -142,6 +142,23 @@ pub(crate) fn frame_as_block(content: &str) -> String {
     concat_strings!("\n\n", content.trim_matches('\n'), "\n\n")
 }
 
+/// Owned counterpart to [`frame_as_block`] that avoids reallocating when
+/// `content` is already framed or already opens with a blank line.
+pub(crate) fn frame_as_block_owned(mut content: String) -> String {
+    let already_starts = content.starts_with("\n\n") && !content.starts_with("\n\n\n");
+    let already_ends = content.ends_with("\n\n") && !content.ends_with("\n\n\n");
+    if already_starts && already_ends && content.len() >= 4 {
+        return content;
+    }
+    if already_starts && content.len() > 2 {
+        let trimmed_end = content.trim_end_matches('\n').len();
+        content.truncate(trimmed_end);
+        content.push_str("\n\n");
+        return content;
+    }
+    frame_as_block(&content)
+}
+
 pub(crate) fn compress_whitespace(input: &str) -> Cow<'_, str> {
     if input.is_empty() {
         return Cow::Borrowed(input);
@@ -201,10 +218,9 @@ pub(crate) fn indent_text_except_first_line(
     if indent == 0 {
         return text.to_string();
     }
-    let line_count = text.lines().count();
-    let estimated_capacity = text.len() + (line_count.saturating_sub(1)) * indent;
+    let newline_count = text.bytes().filter(|&b| b == b'\n').count();
+    let estimated_capacity = text.len() + newline_count * indent;
     let mut result = String::with_capacity(estimated_capacity);
-    let indent_text = " ".repeat(indent);
     for (idx, line) in text.lines().enumerate() {
         let line = if trim_line_end {
             line.trim_end_matches(is_document_whitespace)
@@ -217,7 +233,8 @@ pub(crate) fn indent_text_except_first_line(
         if idx == 0 || line.is_empty() {
             result.push_str(line);
         } else {
-            result.push_str(&concat_strings!(indent_text, line));
+            result.extend(std::iter::repeat_n(' ', indent));
+            result.push_str(line);
         }
     }
     result
