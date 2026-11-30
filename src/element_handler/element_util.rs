@@ -3,7 +3,7 @@ use crate::{
     util::{
         escape::{has_line_ending, push_encoding_line_ending},
         node::{is_block_element, is_type_1_element, parent_tag_name_equals},
-        text::frame_as_block,
+        text::{frame_as_block, frame_as_block_owned},
     },
 };
 use html5ever::serialize::{HtmlSerializer, SerializeOpts, Serializer, TraversalScope};
@@ -76,7 +76,7 @@ pub(super) fn handle_or_serialize_by_parent(
     );
     let result = handlers.walk_children(element.node, children_context);
     Some(HandlerResult {
-        content: frame_as_block(&result.content),
+        content: frame_as_block_owned(result.content),
         markdown_translated: !propagate_children_translation || result.markdown_translated,
     })
 }

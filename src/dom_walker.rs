@@ -152,6 +152,17 @@ fn walk_text(
         return true;
     }
 
+    if text.is_empty() {
+        return true;
+    }
+
+    if text.bytes().all(|b| b.is_ascii_whitespace()) {
+        if !trim_leading_spaces && !output.ends_with(' ') {
+            output.push(' ');
+        }
+        return true;
+    }
+
     // Escape last, so that the checks for the whitespace which closes a marker
     // read the text the output will hold: a line ending or a tab there is a
     // space once the whitespace is compressed, and `trim_leading_spaces`
@@ -194,16 +205,6 @@ fn walk_element(
         if !context.literal {
             trim_newlines(&mut content);
         }
-        append_normalized_content(output, content, context.literal);
-        return markdown_translated;
-    }
-
-    if handlers.options.translation_mode == TranslationMode::Pure
-        && !handlers.has_tag_handler_or_listeners(tag)
-    {
-        let mut content = String::new();
-        let is_block = is_block_element(tag);
-        let markdown_translated = walk_children(node, &mut content, handlers, is_block, context);
         append_normalized_content(output, content, context.literal);
         return markdown_translated;
     }

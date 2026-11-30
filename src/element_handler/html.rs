@@ -2,7 +2,7 @@ use crate::{
     element_handler::{Element, HandlerResult, Handlers, element_util::serialize_element_result},
     node::NodeType,
     options::TranslationMode,
-    util::text::frame_as_block,
+    util::text::frame_as_block_owned,
 };
 
 pub(super) fn html_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
@@ -16,7 +16,7 @@ pub(super) fn html_handler(handlers: &dyn Handlers, element: &Element) -> Option
 
     if markdown_translatable {
         let content = handlers.walk_children_content(element.node, element.context);
-        Some(frame_as_block(&content).into())
+        Some(frame_as_block_owned(content).into())
     } else {
         Some(serialize_element_result(handlers, element))
     }

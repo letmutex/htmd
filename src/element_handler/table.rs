@@ -5,7 +5,7 @@ use crate::node::Node;
 use crate::options::TranslationMode;
 use crate::util::{
     node::get_node_tag_name,
-    text::{TrimDocumentWhitespace, concat_strings, frame_as_block},
+    text::{TrimDocumentWhitespace, frame_as_block},
 };
 
 /// A column whose every cell is empty measures zero, but a delimiter cell
@@ -66,20 +66,22 @@ pub(crate) fn table_handler(handlers: &dyn Handlers, element: &Element) -> Optio
         headers = vec![String::new(); num_columns];
     }
 
-    let mut table_md = String::from("\n\n");
-
-    table_md.push_str(&captions);
-
     let col_widths = if handlers.options().pad_table_cells {
         compute_column_widths(&headers, &rows, num_columns)
     } else {
         vec![MIN_COLUMN_WIDTH; num_columns]
     };
 
-    table_md.push_str(&format_row_padded(&headers, num_columns, &col_widths));
-    table_md.push_str(&format_separator_padded(num_columns, &col_widths));
-    for row in rows {
-        table_md.push_str(&format_row_padded(&row, num_columns, &col_widths));
+    let row_width: usize = col_widths.iter().sum::<usize>() + num_columns * 3 + 2;
+    let estimated_capacity = 3 + captions.len() + (rows.len() + 2) * row_width;
+    let mut table_md = String::with_capacity(estimated_capacity);
+    table_md.push_str("\n\n");
+    table_md.push_str(&captions);
+
+    push_row_padded(&mut table_md, &headers, num_columns, &col_widths);
+    push_separator_padded(&mut table_md, num_columns, &col_widths);
+    for row in &rows {
+        push_row_padded(&mut table_md, row, num_columns, &col_widths);
     }
 
     table_md.push('\n');
@@ -378,7 +380,7 @@ fn extract_row_cells(
             if !res.markdown_translated || holds_a_comment_with_a_pipe(&cell_node) {
                 all_translated = false;
             }
-            let cell_content = normalize_cell_content(res.content.trim_document_whitespace());
+            let cell_content = normalize_cell_content(res.content);
             cells.push(cell_content);
         }
     }
@@ -386,33 +388,57 @@ fn extract_row_cells(
     (cells, all_translated)
 }
 
-/// Normalize cell content for Markdown table representation
-fn normalize_cell_content(content: &str) -> String {
-    let content = content
-        .replace('\n', " ")
-        .replace('\r', "")
-        .replace('|', "\\|");
-    content.trim_document_whitespace().to_string()
+fn trim_document_whitespace_in_place(text: &mut String) {
+    let end = text.trim_end_document_whitespace().len();
+    text.truncate(end);
+    let start = text.len() - text.trim_start_document_whitespace().len();
+    if start > 0 {
+        text.drain(..start);
+    }
 }
 
-fn format_row_padded(row: &[String], num_columns: usize, col_widths: &[usize]) -> String {
-    let mut line = String::from("|");
+/// Normalize cell content for Markdown table representation
+fn normalize_cell_content(mut content: String) -> String {
+    if !content.contains(['\n', '\r', '|']) {
+        trim_document_whitespace_in_place(&mut content);
+        return content;
+    }
+
+    let trimmed = content.trim_document_whitespace();
+    let mut out = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        match ch {
+            '\n' => out.push(' '),
+            '\r' => {}
+            '|' => out.push_str("\\|"),
+            _ => out.push(ch),
+        }
+    }
+    trim_document_whitespace_in_place(&mut out);
+    out
+}
+
+fn push_row_padded(out: &mut String, row: &[String], num_columns: usize, col_widths: &[usize]) {
+    out.push('|');
     for (i, col_width) in col_widths.iter().enumerate().take(num_columns) {
         let cell = row.get(i).map(String::as_str).unwrap_or_default();
         let pad = col_width.saturating_sub(cell.chars().count());
-        line.push_str(&concat_strings!(" ", cell, " ".repeat(pad), " |"));
+        out.push(' ');
+        out.push_str(cell);
+        out.extend(std::iter::repeat_n(' ', pad));
+        out.push_str(" |");
     }
-    line.push('\n');
-    line
+    out.push('\n');
 }
 
-fn format_separator_padded(num_columns: usize, col_widths: &[usize]) -> String {
-    let mut line = String::from("|");
-    for col_width in col_widths.iter().take(num_columns) {
-        line.push_str(&concat_strings!(" ", "-".repeat(*col_width), " |"));
+fn push_separator_padded(out: &mut String, num_columns: usize, col_widths: &[usize]) {
+    out.push('|');
+    for &col_width in col_widths.iter().take(num_columns) {
+        out.push(' ');
+        out.extend(std::iter::repeat_n('-', col_width));
+        out.push_str(" |");
     }
-    line.push('\n');
-    line
+    out.push('\n');
 }
 
 fn compute_column_widths(

@@ -25,7 +25,7 @@ use crate::{
     element_handler::element_util::serialize_element_result,
     node::Node,
     options::{Options, TranslationMode},
-    util::text::frame_as_block,
+    util::text::frame_as_block_owned,
 };
 
 use anchor::AnchorElementHandler;
@@ -264,15 +264,6 @@ impl ElementHandlers {
         self.tag_entries
             .get(tag)
             .is_some_and(|entry| !entry.handler_indices.is_empty())
-    }
-
-    pub(crate) fn has_tag_handler_or_listeners(&self, tag: &str) -> bool {
-        let Some(entry) = self.tag_entries.get(tag) else {
-            return false;
-        };
-        !entry.handler_indices.is_empty()
-            || (self.has_element_listeners
-                && (!entry.enter_listeners.is_empty() || !entry.leave_listeners.is_empty()))
     }
 
     pub(crate) fn tag_handler_count(&self, tag: &str) -> usize {
@@ -565,7 +556,7 @@ impl Handlers for ElementHandlers {
 fn block_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
     if handlers.options().translation_mode == TranslationMode::Pure {
         let content = handlers.walk_children_content(element.node, element.context);
-        Some(frame_as_block(&content).into())
+        Some(frame_as_block_owned(content).into())
     } else {
         Some(serialize_element_result(handlers, element))
     }
