@@ -144,9 +144,11 @@ To use the `rcdom` backend, explicitly disable the default features and include 
 htmd = { version = "0.6", default-features = false, features = ["rcdom"] }
 ```
 
-# Migrations
+# Documentation
 
-See [migration.md](docs/migration.md) for information on how to migrate from an older version.
+- [options.md](docs/options.md) for conversion options and defaults
+- [handlers.md](docs/handlers.md) for instructions on customized conversions
+- [migration.md](docs/migration.md) for information on how to migrate from an older version.
 
 # Bindings
 
