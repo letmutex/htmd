@@ -331,6 +331,15 @@ fn node_children_iter_methods() {
     );
     assert_eq!(None, children.iter().nth(3));
     assert_eq!(None, children.iter().nth_back(3));
+
+    let mut iter = children.iter();
+    assert_eq!(children.first(), iter.next());
+    assert_eq!(children.last(), iter.next_back());
+    assert_eq!(children.get(1), iter.clone().next_back());
+    assert_eq!(children.get(1), iter.next());
+    assert_eq!((0, Some(0)), iter.size_hint());
+    assert_eq!(None, iter.next_back());
+    assert_eq!(None, iter.next());
 }
 
 #[test]

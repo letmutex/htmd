@@ -1,3 +1,4 @@
+use super::{NodeStr, NodeStrInner};
 #[cfg(feature = "rcdom")]
 use std::cell::Ref;
 
@@ -10,7 +11,27 @@ pub(super) enum NodeAttrsInner<'a> {
 /// A borrowed view of an element [`Node`](super::Node)'s attributes.
 pub struct NodeAttrs<'a>(pub(super) NodeAttrsInner<'a>);
 
-impl NodeAttrs<'_> {
+#[inline]
+fn attr_value<'a>(attrs: &'a [html5ever::Attribute], name: &str) -> Option<&'a str> {
+    attrs
+        .iter()
+        .find(|attr| &*attr.name.local == name)
+        .map(|attr| &*attr.value)
+}
+
+impl<'a> NodeAttrs<'a> {
+    #[inline]
+    pub(super) fn into_value(self, name: &str) -> Option<NodeStr<'a>> {
+        let value = match self.0 {
+            NodeAttrsInner::Slice(attrs) => NodeStrInner::Borrowed(attr_value(attrs, name)?),
+            #[cfg(feature = "rcdom")]
+            NodeAttrsInner::Ref(attrs) => {
+                NodeStrInner::Ref(Ref::filter_map(attrs, |attrs| attr_value(attrs, name)).ok()?)
+            }
+        };
+        Some(NodeStr(value))
+    }
+
     #[inline]
     pub(super) fn as_slice(&self) -> &[html5ever::Attribute] {
         match &self.0 {
@@ -35,10 +56,7 @@ impl NodeAttrs<'_> {
     /// The value of the first attribute matching `name`, or `None` if absent.
     #[inline]
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.as_slice()
-            .iter()
-            .find(|attr| &*attr.name.local == name)
-            .map(|attr| &*attr.value)
+        attr_value(self.as_slice(), name)
     }
 
     /// Iterate lazily over the element's attributes as `(name, value)`.

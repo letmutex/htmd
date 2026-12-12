@@ -160,37 +160,7 @@ impl<'a> Node<'a> {
     /// or `None` otherwise.
     #[inline]
     pub fn attr(&self, name: &str) -> Option<NodeStr<'_>> {
-        match &self.0 {
-            #[cfg(feature = "ego-tree")]
-            NodeInner::Ego(node) => match node.value() {
-                EgoNodeData::Element(elem) => elem
-                    .attrs
-                    .iter()
-                    .find(|attr| &*attr.name.local == name)
-                    .map(|attr| NodeStr(NodeStrInner::Borrowed(&attr.value))),
-                _ => None,
-            },
-            #[cfg(feature = "rcdom")]
-            NodeInner::Rc(node) => match &node.as_rc().data {
-                markup5ever_rcdom::NodeData::Element { attrs, .. } => {
-                    Ref::filter_map(attrs.borrow(), |attrs| {
-                        attrs
-                            .iter()
-                            .find(|attr| &*attr.name.local == name)
-                            .map(|attr| &*attr.value)
-                    })
-                    .ok()
-                    .map(|r| NodeStr(NodeStrInner::Ref(r)))
-                }
-                _ => None,
-            },
-            NodeInner::SyntheticElement(synth) => synth
-                .attrs
-                .iter()
-                .find(|attr| &*attr.name.local == name)
-                .map(|attr| NodeStr(NodeStrInner::Borrowed(&attr.value))),
-            NodeInner::SyntheticText(_) => None,
-        }
+        self.attrs().into_value(name)
     }
 
     /// Borrow the element's attributes, or an empty view for non-elements.
