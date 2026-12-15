@@ -85,7 +85,7 @@ impl<'a> DomNode for NodeRef<'a, EgoNodeData> {
         f(EgoChildCursor(self.first_child()))
     }
 
-    fn can_combine_with(self, other: Self) -> bool {
+    fn can_combine_with(self, other: Self, omit_child_elements: bool) -> bool {
         let EgoNodeData::Element(elem1) = self.value() else {
             return false;
         };
@@ -105,28 +105,14 @@ impl<'a> DomNode for NodeRef<'a, EgoNodeData> {
             return false;
         }
 
-        let has_single_text = |node: NodeRef<'a, EgoNodeData>| {
-            node.first_child().is_some_and(|child| {
-                child.next_sibling().is_none() && matches!(child.value(), EgoNodeData::Text(_))
-            })
-        };
-        if !has_single_text(self) || !has_single_text(other) {
+        if !self.has_combinable_text(omit_child_elements)
+            || !other.has_combinable_text(omit_child_elements)
+        {
             return false;
         }
 
         !(&elem1.name.local == "span" && math_delimiter(&elem1.attrs).is_some())
             && elem1.attrs == elem2.attrs
-    }
-
-    #[inline]
-    fn push_single_text(self, out: &mut String) {
-        let child = self
-            .first_child()
-            .expect("compatible elements have one text child");
-        let EgoNodeData::Text(contents) = child.value() else {
-            unreachable!("compatible elements have one text child");
-        };
-        out.push_str(contents);
     }
 
     fn serialize_html(self, traversal_scope: TraversalScope) -> io::Result<String> {

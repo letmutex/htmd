@@ -13,7 +13,7 @@ impl ConvertInput for &str {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
         let tree = converter.html_to_tree(self)?;
-        Ok(converter.tree_to_markdown(&tree.root()))
+        converter.tree_to_markdown(&tree.root())
     }
 }
 
@@ -50,35 +50,35 @@ impl_str_convert_input!(
 impl ConvertInput for &Tree {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
-        Ok(converter.tree_to_markdown(&self.root()))
+        converter.tree_to_markdown(&self.root())
     }
 }
 
 impl ConvertInput for Tree {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
-        Ok(converter.tree_to_markdown(&self.root()))
+        converter.tree_to_markdown(&self.root())
     }
 }
 
 impl ConvertInput for &Node<'_> {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
-        Ok(converter.tree_to_markdown(self))
+        converter.tree_to_markdown(self)
     }
 }
 
 impl ConvertInput for &&Node<'_> {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
-        Ok(converter.tree_to_markdown(self))
+        converter.tree_to_markdown(self)
     }
 }
 
 impl ConvertInput for Node<'_> {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
-        Ok(converter.tree_to_markdown(&self))
+        converter.tree_to_markdown(&self)
     }
 }
 
@@ -87,7 +87,7 @@ impl ConvertInput for &Rc<markup5ever_rcdom::Node> {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
         let node = Node::from_rc_borrowed(self);
-        Ok(converter.tree_to_markdown(&node))
+        converter.tree_to_markdown(&node)
     }
 }
 
@@ -96,6 +96,6 @@ impl ConvertInput for Rc<markup5ever_rcdom::Node> {
     #[inline]
     fn convert_with(self, converter: &HtmlToMarkdown) -> std::io::Result<String> {
         let node = Node::from_rc_borrowed(&self);
-        Ok(converter.tree_to_markdown(&node))
+        converter.tree_to_markdown(&node)
     }
 }

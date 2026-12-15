@@ -1,17 +1,20 @@
 use html5ever::serialize::{HtmlSerializer, SerializeOpts, Serializer, TraversalScope};
-use html5ever::{QualName, local_name, ns};
+use html5ever::{Attribute, QualName, local_name, ns};
 
 use crate::dom::{DomNode, SyntheticTextElement};
 use crate::util::text::concat_strings;
 
-use super::{Node, NodeInner};
+use super::{Node, NodeInner, depth::Edge};
 
 impl Node<'_> {
     pub(crate) fn serialize_html(
         &self,
         traversal_scope: TraversalScope,
     ) -> std::io::Result<String> {
-        match &self.0 {
+        if self.depth.is_limited() {
+            return self.serialize_limited(traversal_scope);
+        }
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => DomNode::serialize_html(*node, traversal_scope),
             #[cfg(feature = "rcdom")]
@@ -25,20 +28,9 @@ impl Node<'_> {
         let Some(name) = self.qual_name() else {
             return Ok(None);
         };
-        let opts = SerializeOpts {
-            traversal_scope: TraversalScope::IncludeNode,
-            ..Default::default()
-        };
         let mut bytes = Vec::new();
-        let mut serializer = HtmlSerializer::new(&mut bytes, opts);
-        let attrs = self.attrs();
-        serializer.start_elem(
-            name.clone(),
-            attrs
-                .as_slice()
-                .iter()
-                .map(|attr| (&attr.name, &attr.value[..])),
-        )?;
+        let mut serializer = HtmlSerializer::new(&mut bytes, SerializeOpts::default());
+        write_start_elem(&mut serializer, name, self.attrs().as_slice())?;
         String::from_utf8(bytes)
             .map(Some)
             .map_err(std::io::Error::other)
@@ -51,6 +43,76 @@ impl Node<'_> {
         }
         Some(concat_strings!("</", &name.local, ">"))
     }
+
+    fn serialize_limited(&self, traversal_scope: TraversalScope) -> std::io::Result<String> {
+        let children_only = matches!(traversal_scope, TraversalScope::ChildrenOnly(_));
+        let mut bytes = Vec::new();
+        let mut serializer = HtmlSerializer::new(&mut bytes, SerializeOpts::default());
+        for edge in self.edges() {
+            match edge {
+                Edge::Open(node) if !children_only || node != *self => {
+                    node.write_open(&mut serializer)?;
+                }
+                Edge::Close(node) if !children_only || node != *self => {
+                    if let Some(name) = node.qual_name() {
+                        serializer.end_elem(name.clone())?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        String::from_utf8(bytes).map_err(std::io::Error::other)
+    }
+
+    fn write_open(&self, serializer: &mut impl Serializer) -> std::io::Result<()> {
+        match &self.inner {
+            #[cfg(feature = "ego-tree")]
+            NodeInner::Ego(node) => match node.value() {
+                super::EgoNodeData::Element(elem) => {
+                    write_start_elem(serializer, &elem.name, &elem.attrs)
+                }
+                super::EgoNodeData::Text(contents) => serializer.write_text(contents),
+                super::EgoNodeData::Comment(contents) => serializer.write_comment(contents),
+                super::EgoNodeData::Doctype { name } => serializer.write_doctype(name),
+                super::EgoNodeData::ProcessingInstruction { target, contents } => {
+                    serializer.write_processing_instruction(target, contents)
+                }
+                super::EgoNodeData::Document | super::EgoNodeData::DocumentFragment => Ok(()),
+            },
+            #[cfg(feature = "rcdom")]
+            NodeInner::Rc(node) => match &node.as_rc().data {
+                markup5ever_rcdom::NodeData::Element { name, attrs, .. } => {
+                    write_start_elem(serializer, name, &attrs.borrow())
+                }
+                markup5ever_rcdom::NodeData::Text { contents } => {
+                    serializer.write_text(&contents.borrow())
+                }
+                markup5ever_rcdom::NodeData::Comment { contents } => {
+                    serializer.write_comment(contents)
+                }
+                markup5ever_rcdom::NodeData::Doctype { name, .. } => serializer.write_doctype(name),
+                markup5ever_rcdom::NodeData::ProcessingInstruction { target, contents } => {
+                    serializer.write_processing_instruction(target, contents)
+                }
+                markup5ever_rcdom::NodeData::Document => Ok(()),
+            },
+            NodeInner::SyntheticElement(synth) => {
+                write_start_elem(serializer, synth.qual_name, synth.attrs)
+            }
+            NodeInner::SyntheticText(synth) => serializer.write_text(synth.text),
+        }
+    }
+}
+
+fn write_start_elem(
+    serializer: &mut impl Serializer,
+    name: &QualName,
+    attrs: &[Attribute],
+) -> std::io::Result<()> {
+    serializer.start_elem(
+        name.clone(),
+        attrs.iter().map(|attr| (&attr.name, &attr.value[..])),
+    )
 }
 
 fn is_void_html_element(name: &QualName) -> bool {
@@ -93,10 +155,7 @@ fn serialize_synthetic(
     };
     let mut serializer = HtmlSerializer::new(&mut bytes, opts);
     if include_node {
-        serializer.start_elem(
-            synth.qual_name.clone(),
-            synth.attrs.iter().map(|attr| (&attr.name, &attr.value[..])),
-        )?;
+        write_start_elem(&mut serializer, synth.qual_name, synth.attrs)?;
     }
     serializer.write_text(synth.text)?;
     if include_node {

@@ -6,7 +6,7 @@ use crate::{
         Context, Element, ElementHandlers,
         element_util::{math_delimiter, serialize_element},
     },
-    node::{Node, NodeInner, NodeType},
+    node::{Depth, Node, NodeInner, NodeType},
 };
 
 use super::{
@@ -32,10 +32,11 @@ pub(crate) fn walk_node(
     trim_leading_spaces: bool,
     context: Context,
 ) -> bool {
-    match &node.0 {
+    match &node.inner {
         #[cfg(feature = "ego-tree")]
         NodeInner::Ego(n) => walk_node_generic(
             *n,
+            node.depth,
             output,
             handlers,
             parent_tag,
@@ -45,6 +46,7 @@ pub(crate) fn walk_node(
         #[cfg(feature = "rcdom")]
         NodeInner::Rc(n) => walk_node_generic(
             n.as_rc(),
+            node.depth,
             output,
             handlers,
             parent_tag,
@@ -62,6 +64,7 @@ pub(crate) fn walk_node(
 
 fn walk_node_generic<N: DomNode>(
     node: N,
+    depth: Depth,
     output: &mut String,
     handlers: &ElementHandlers,
     parent_tag: Option<&str>,
@@ -70,7 +73,7 @@ fn walk_node_generic<N: DomNode>(
 ) -> bool {
     match node.node_type() {
         NodeType::Document => {
-            let _ = walk_children_generic(node, output, handlers, true, Context::BLOCK);
+            let _ = walk_children_generic(node, depth, output, handlers, true, Context::BLOCK);
             trim_output_end(output);
             true
         }
@@ -78,10 +81,10 @@ fn walk_node_generic<N: DomNode>(
             node.with_text(|text| walk_text(text, output, parent_tag, trim_leading_spaces, context))
         }
         NodeType::Element => node.with_element(|tag, _qual_name, attrs| {
-            let wrapped = node.as_node();
+            let wrapped = node.as_node().with_depth(depth);
             walk_element(&wrapped, tag, attrs, output, handlers, context)
         }),
-        NodeType::Comment => walk_comment_node(node, output, handlers, context).0,
+        NodeType::Comment => walk_comment_node(node, depth, output, handlers, context).0,
         NodeType::Doctype | NodeType::ProcessingInstruction => true,
     }
 }
@@ -89,12 +92,13 @@ fn walk_node_generic<N: DomNode>(
 /// Writes a comment node to `output`, returning `(markdown_translated, emitted)`.
 fn walk_comment_node<N: DomNode>(
     node: N,
+    depth: Depth,
     output: &mut String,
     handlers: &ElementHandlers,
     context: Context,
 ) -> (bool, bool) {
     if let Some(ref comment_handler) = handlers.comment_handler {
-        let wrapped = node.as_node();
+        let wrapped = node.as_node().with_depth(depth);
         let Some(result) = comment_handler.handle(handlers, &wrapped, context) else {
             return (true, false);
         };
@@ -235,14 +239,20 @@ pub(crate) fn walk_children(
     context: Context,
     // Return value: `markdown_translated`.
 ) -> bool {
-    match &node.0 {
+    match &node.inner {
         #[cfg(feature = "ego-tree")]
-        NodeInner::Ego(n) => {
-            walk_children_generic(*n, output, handlers, is_parent_block_element, context)
-        }
+        NodeInner::Ego(n) => walk_children_generic(
+            *n,
+            node.depth,
+            output,
+            handlers,
+            is_parent_block_element,
+            context,
+        ),
         #[cfg(feature = "rcdom")]
         NodeInner::Rc(n) => walk_children_generic(
             n.as_rc(),
+            node.depth,
             output,
             handlers,
             is_parent_block_element,
@@ -264,6 +274,7 @@ pub(crate) fn walk_children(
 
 fn walk_children_generic<N: DomNode>(
     node: N,
+    depth: Depth,
     output: &mut String,
     handlers: &ElementHandlers,
     is_parent_block_element: bool,
@@ -279,20 +290,24 @@ fn walk_children_generic<N: DomNode>(
 
     node.with_children_cursor(|mut cursor| {
         while let Some(curr) = cursor.next() {
+            let Some(child_depth) = depth.descend(curr.node_type()) else {
+                continue;
+            };
+            let omit_child_elements = child_depth.omits_child_elements();
             if cursor
                 .peek()
-                .is_some_and(|next| curr.can_combine_with(next))
+                .is_some_and(|next| curr.can_combine_with(next, omit_child_elements))
             {
                 if handlers.options.translation_mode == TranslationMode::Pure {
                     let mut combined_text = String::new();
-                    curr.push_single_text(&mut combined_text);
+                    curr.push_combined_text(&mut combined_text);
                     let mut prev = curr;
                     while let Some(next) = cursor.peek() {
-                        if !prev.can_combine_with(next) {
+                        if !prev.can_combine_with(next, omit_child_elements) {
                             break;
                         }
                         let next = cursor.next().unwrap();
-                        next.push_single_text(&mut combined_text);
+                        next.push_combined_text(&mut combined_text);
                         prev = next;
                     }
 
@@ -304,7 +319,8 @@ fn walk_children_generic<N: DomNode>(
                             attrs,
                             text: &combined_text,
                         };
-                        let synth_node = Node::from_synthetic_element(&synth);
+                        let synth_node =
+                            Node::from_synthetic_element(&synth).with_depth(child_depth);
                         let is_block = is_block_element(el_tag);
                         let trims_spaces = is_block && !context.literal;
                         if trims_spaces {
@@ -325,14 +341,14 @@ fn walk_children_generic<N: DomNode>(
                 // the other is no answer either, since that is what combining
                 // avoids: `*a**b*` is a single emphasis holding `a**b`, and
                 // `` `a``b` `` a single code span. Each element goes out as HTML.
-                append_serialized_inline(curr, output, handlers, context);
+                append_serialized_inline(curr, child_depth, output, handlers, context);
                 let mut prev = curr;
                 while let Some(next) = cursor.peek() {
-                    if !prev.can_combine_with(next) {
+                    if !prev.can_combine_with(next, omit_child_elements) {
                         break;
                     }
                     let next = cursor.next().unwrap();
-                    append_serialized_inline(next, output, handlers, context);
+                    append_serialized_inline(next, child_depth, output, handlers, context);
                     prev = next;
                 }
                 markdown_translated = false;
@@ -341,7 +357,8 @@ fn walk_children_generic<N: DomNode>(
             }
 
             if curr.node_type() == NodeType::Comment {
-                let (translated, emitted) = walk_comment_node(curr, output, handlers, context);
+                let (translated, emitted) =
+                    walk_comment_node(curr, child_depth, output, handlers, context);
                 markdown_translated &= translated;
                 if emitted {
                     trim_leading_spaces = !context.literal && output.ends_with('\n');
@@ -362,8 +379,15 @@ fn walk_children_generic<N: DomNode>(
 
             let output_len = output.len();
 
-            markdown_translated &=
-                walk_node_generic(curr, output, handlers, tag, trim_leading_spaces, context);
+            markdown_translated &= walk_node_generic(
+                curr,
+                child_depth,
+                output,
+                handlers,
+                tag,
+                trim_leading_spaces,
+                context,
+            );
 
             if output.len() > output_len {
                 // Something was appended, update the flag
@@ -380,12 +404,13 @@ fn walk_children_generic<N: DomNode>(
 /// never applies here.
 fn append_serialized_inline<N: DomNode>(
     node: N,
+    depth: Depth,
     output: &mut String,
     handlers: &ElementHandlers,
     context: Context,
 ) {
     node.with_element(|tag, _qual_name, attrs| {
-        let wrapped = node.as_node();
+        let wrapped = node.as_node().with_depth(depth);
         let element = Element {
             node: &wrapped,
             tag,

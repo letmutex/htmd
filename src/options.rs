@@ -28,6 +28,20 @@ pub struct Options {
     ///
     /// When in `TranslationMode::Faithful`, this is ignored.
     pub bare_pre_as_code_block: bool,
+    /// Limit element nesting during conversion of the parsed DOM.
+    ///
+    /// For `<p>a<strong>b</strong>c</p>`, converting the string or parsed tree
+    /// counts the implicit `<html>` and `<body>`, so `<p>` and `<strong>` are at
+    /// depths 3 and 4. Converting the `<p>` node puts them at depths 1 and 2.
+    /// Text does not count toward depth.
+    ///
+    /// Outputs for the string or tree and the `<p>` node, respectively:
+    ///
+    /// - `Omit(1)` produces empty string and `ac`.
+    /// - `Omit(3)` produces `ac` and `a**b**c`.
+    /// - `Error(2)` produces InvalidData error and `a**b**c`.
+    /// - `Unlimited` produces `a**b**c` for both.
+    pub nesting_depth_limit: NestingDepthLimit,
     pub translation_mode: TranslationMode,
 }
 
@@ -47,6 +61,7 @@ impl Default for Options {
             preformatted_code: false,
             pad_table_cells: true,
             bare_pre_as_code_block: false,
+            nesting_depth_limit: NestingDepthLimit::Unlimited,
             translation_mode: TranslationMode::Pure,
         }
     }
@@ -129,4 +144,16 @@ pub enum TranslationMode {
     /// HTML tags as necessary to ensure that translation back to HTML produces
     /// an (almost) identical result.
     Faithful,
+}
+
+/// Limit element nesting relative to the conversion root.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum NestingDepthLimit {
+    /// Impose no additional limit during conversion.
+    #[default]
+    Unlimited,
+    /// Return [`std::io::ErrorKind::InvalidData`] before running handlers if any element exceeds the limit.
+    Error(usize),
+    /// Skip each element beyond the limit and its entire subtree.
+    Omit(usize),
 }

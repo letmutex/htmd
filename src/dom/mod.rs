@@ -35,8 +35,33 @@ pub(crate) trait DomNode: Copy {
     fn with_comment<R>(self, f: impl FnOnce(&str) -> R) -> R;
     fn with_element<R>(self, f: impl FnOnce(&str, &QualName, &[Attribute]) -> R) -> R;
     fn with_children_cursor<R>(&self, f: impl for<'c> FnOnce(Self::Cursor<'c>) -> R) -> R;
-    fn can_combine_with(self, other: Self) -> bool;
-    fn push_single_text(self, out: &mut String);
+    fn can_combine_with(self, other: Self, omit_child_elements: bool) -> bool;
+
+    fn has_combinable_text(self, omit_child_elements: bool) -> bool {
+        self.with_children_cursor(|mut cursor| {
+            let mut found_text = false;
+            while let Some(child) = cursor.next() {
+                match child.node_type() {
+                    NodeType::Text if !omit_child_elements => return cursor.peek().is_none(),
+                    NodeType::Text => found_text = true,
+                    NodeType::Element if omit_child_elements => {}
+                    _ => return false,
+                }
+            }
+            found_text
+        })
+    }
+
+    fn push_combined_text(self, out: &mut String) {
+        self.with_children_cursor(|mut cursor| {
+            while let Some(child) = cursor.next() {
+                if child.node_type() == NodeType::Text {
+                    child.with_text(|text| out.push_str(text));
+                }
+            }
+        });
+    }
+
     fn serialize_html(self, traversal_scope: TraversalScope) -> io::Result<String>;
 }
 
