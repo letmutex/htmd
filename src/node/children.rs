@@ -7,7 +7,7 @@ use crate::dom::SyntheticTextElement;
 #[cfg(feature = "ego-tree")]
 use crate::dom::ego_tree::EgoNodeData;
 
-use super::{Node, NodeInner};
+use super::{Depth, Node};
 
 pub(super) enum NodeChildrenInner<'a> {
     Empty,
@@ -19,7 +19,10 @@ pub(super) enum NodeChildrenInner<'a> {
 }
 
 /// A borrowed view of a DOM [`Node`]'s direct children.
-pub struct NodeChildren<'a>(pub(super) NodeChildrenInner<'a>);
+pub struct NodeChildren<'a> {
+    pub(super) inner: NodeChildrenInner<'a>,
+    pub(super) depth: Depth,
+}
 
 impl NodeChildren<'_> {
     /// The number of direct children.
@@ -29,53 +32,25 @@ impl NodeChildren<'_> {
     /// when iterating or checking emptiness.
     #[inline]
     pub fn len(&self) -> usize {
-        match &self.0 {
-            NodeChildrenInner::Empty => 0,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenInner::Ego(parent) => parent.children().count(),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenInner::Rc(slice) => slice.len(),
-            NodeChildrenInner::Synthetic(_) => 1,
-        }
+        self.iter().count()
     }
 
     /// Whether the node has no direct children.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        match &self.0 {
-            NodeChildrenInner::Empty => true,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenInner::Ego(parent) => !parent.has_children(),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenInner::Rc(slice) => slice.is_empty(),
-            NodeChildrenInner::Synthetic(_) => false,
-        }
+        self.first().is_none()
     }
 
     /// The first direct child, if any.
     #[inline]
     pub fn first(&self) -> Option<Node<'_>> {
-        match &self.0 {
-            NodeChildrenInner::Empty => None,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenInner::Ego(parent) => parent.first_child().map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenInner::Rc(slice) => slice.first().map(Node::from_rc_borrowed),
-            NodeChildrenInner::Synthetic(synth) => Some(Node(NodeInner::SyntheticText(synth))),
-        }
+        self.iter().next()
     }
 
     /// The last direct child, if any.
     #[inline]
     pub fn last(&self) -> Option<Node<'_>> {
-        match &self.0 {
-            NodeChildrenInner::Empty => None,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenInner::Ego(parent) => parent.last_child().map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenInner::Rc(slice) => slice.last().map(Node::from_rc_borrowed),
-            NodeChildrenInner::Synthetic(synth) => Some(Node(NodeInner::SyntheticText(synth))),
-        }
+        self.iter().next_back()
     }
 
     /// The direct child at `index`, or `None` if out of bounds.
@@ -90,7 +65,7 @@ impl NodeChildren<'_> {
     /// Iterate over the direct children in document order.
     #[inline]
     pub fn iter(&self) -> NodeChildrenIter<'_> {
-        let inner = match &self.0 {
+        let inner = match &self.inner {
             NodeChildrenInner::Empty => NodeChildrenIterInner::Empty,
             #[cfg(feature = "ego-tree")]
             NodeChildrenInner::Ego(parent) => NodeChildrenIterInner::Ego(parent.children()),
@@ -98,7 +73,10 @@ impl NodeChildren<'_> {
             NodeChildrenInner::Rc(slice) => NodeChildrenIterInner::Rc(slice.iter()),
             NodeChildrenInner::Synthetic(synth) => NodeChildrenIterInner::Synthetic(Some(synth)),
         };
-        NodeChildrenIter(inner)
+        NodeChildrenIter {
+            inner,
+            depth: self.depth,
+        }
     }
 }
 
@@ -129,33 +107,27 @@ enum NodeChildrenIterInner<'a> {
     Synthetic(Option<&'a SyntheticTextElement<'a>>),
 }
 
-/// An iterator over the direct children of a [`Node`].
-#[derive(Clone)]
-pub struct NodeChildrenIter<'a>(NodeChildrenIterInner<'a>);
-
-impl<'a> Iterator for NodeChildrenIter<'a> {
+impl<'a> Iterator for NodeChildrenIterInner<'a> {
     type Item = Node<'a>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        match &mut self.0 {
-            NodeChildrenIterInner::Empty => None,
+        match self {
+            Self::Empty => None,
             #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => iter.next().map(Node::from_ego_ref),
+            Self::Ego(iter) => iter.next().map(Node::from_ego_ref),
             #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.next().map(Node::from_rc_borrowed),
-            NodeChildrenIterInner::Synthetic(synth) => {
-                synth.take().map(|s| Node(NodeInner::SyntheticText(s)))
-            }
+            Self::Rc(iter) => iter.next().map(Node::from_rc_borrowed),
+            Self::Synthetic(synth) => synth.take().map(Node::from_synthetic_text),
         }
     }
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match &self.0 {
-            NodeChildrenIterInner::Empty => (0, Some(0)),
+        match self {
+            Self::Empty => (0, Some(0)),
             #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => {
+            Self::Ego(iter) => {
                 if iter.clone().next().is_some() {
                     (1, None)
                 } else {
@@ -163,8 +135,8 @@ impl<'a> Iterator for NodeChildrenIter<'a> {
                 }
             }
             #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.size_hint(),
-            NodeChildrenIterInner::Synthetic(synth) => {
+            Self::Rc(iter) => iter.size_hint(),
+            Self::Synthetic(synth) => {
                 let len = usize::from(synth.is_some());
                 (len, Some(len))
             }
@@ -173,13 +145,109 @@ impl<'a> Iterator for NodeChildrenIter<'a> {
 
     #[inline]
     fn count(self) -> usize {
-        match self.0 {
-            NodeChildrenIterInner::Empty => 0,
+        match self {
+            Self::Empty => 0,
             #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => iter.count(),
+            Self::Ego(iter) => iter.count(),
             #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.count(),
-            NodeChildrenIterInner::Synthetic(synth) => usize::from(synth.is_some()),
+            Self::Rc(iter) => iter.count(),
+            Self::Synthetic(synth) => usize::from(synth.is_some()),
+        }
+    }
+
+    #[inline]
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        match self {
+            Self::Empty => None,
+            #[cfg(feature = "ego-tree")]
+            Self::Ego(iter) => iter.nth(n).map(Node::from_ego_ref),
+            #[cfg(feature = "rcdom")]
+            Self::Rc(iter) => iter.nth(n).map(Node::from_rc_borrowed),
+            Self::Synthetic(synth) => {
+                let s = synth.take()?;
+                (n == 0).then_some(Node::from_synthetic_text(s))
+            }
+        }
+    }
+}
+
+impl DoubleEndedIterator for NodeChildrenIterInner<'_> {
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Empty => None,
+            #[cfg(feature = "ego-tree")]
+            Self::Ego(iter) => iter.next_back().map(Node::from_ego_ref),
+            #[cfg(feature = "rcdom")]
+            Self::Rc(iter) => iter.next_back().map(Node::from_rc_borrowed),
+            Self::Synthetic(synth) => synth.take().map(Node::from_synthetic_text),
+        }
+    }
+
+    #[inline]
+    fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
+        match self {
+            Self::Empty => None,
+            #[cfg(feature = "ego-tree")]
+            Self::Ego(iter) => iter.nth_back(n).map(Node::from_ego_ref),
+            #[cfg(feature = "rcdom")]
+            Self::Rc(iter) => iter.nth_back(n).map(Node::from_rc_borrowed),
+            Self::Synthetic(synth) => {
+                let s = synth.take()?;
+                (n == 0).then_some(Node::from_synthetic_text(s))
+            }
+        }
+    }
+}
+
+/// An iterator over the direct children of a [`Node`].
+#[derive(Clone)]
+pub struct NodeChildrenIter<'a> {
+    inner: NodeChildrenIterInner<'a>,
+    depth: Depth,
+}
+
+impl<'a> Iterator for NodeChildrenIter<'a> {
+    type Item = Node<'a>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.find_map(|node| node.within(self.depth))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let (lower, upper) = self.inner.size_hint();
+        (
+            if self.depth.omits_child_elements() {
+                0
+            } else {
+                lower
+            },
+            upper,
+        )
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        if self.depth.omits_child_elements() {
+            self.inner
+                .filter(|node| self.depth.descend(node.node_type()).is_some())
+                .count()
+        } else {
+            self.inner.count()
+        }
+    }
+
+    #[inline]
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        if self.depth.omits_child_elements() {
+            for _ in 0..n {
+                self.next()?;
+            }
+            self.next()
+        } else {
+            self.inner.nth(n)?.within(self.depth)
         }
     }
 
@@ -187,50 +255,26 @@ impl<'a> Iterator for NodeChildrenIter<'a> {
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
-
-    #[inline]
-    fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        match &mut self.0 {
-            NodeChildrenIterInner::Empty => None,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => iter.nth(n).map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.nth(n).map(Node::from_rc_borrowed),
-            NodeChildrenIterInner::Synthetic(synth) => {
-                let s = synth.take()?;
-                (n == 0).then_some(Node(NodeInner::SyntheticText(s)))
-            }
-        }
-    }
 }
 
 impl DoubleEndedIterator for NodeChildrenIter<'_> {
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
-        match &mut self.0 {
-            NodeChildrenIterInner::Empty => None,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => iter.next_back().map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.next_back().map(Node::from_rc_borrowed),
-            NodeChildrenIterInner::Synthetic(synth) => {
-                synth.take().map(|s| Node(NodeInner::SyntheticText(s)))
-            }
-        }
+        self.inner
+            .by_ref()
+            .rev()
+            .find_map(|node| node.within(self.depth))
     }
 
     #[inline]
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
-        match &mut self.0 {
-            NodeChildrenIterInner::Empty => None,
-            #[cfg(feature = "ego-tree")]
-            NodeChildrenIterInner::Ego(iter) => iter.nth_back(n).map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeChildrenIterInner::Rc(iter) => iter.nth_back(n).map(Node::from_rc_borrowed),
-            NodeChildrenIterInner::Synthetic(synth) => {
-                let s = synth.take()?;
-                (n == 0).then_some(Node(NodeInner::SyntheticText(s)))
+        if self.depth.omits_child_elements() {
+            for _ in 0..n {
+                self.next_back()?;
             }
+            self.next_back()
+        } else {
+            self.inner.nth_back(n)?.within(self.depth)
         }
     }
 }

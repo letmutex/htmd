@@ -20,7 +20,7 @@ use html5ever::tree_builder::TreeBuilderOpts;
 use html5ever::{ParseOpts, parse_document};
 pub use input::ConvertInput;
 use node::{Node, Tree, TreeInner};
-use options::Options;
+use options::{NestingDepthLimit, Options};
 use util::node::is_inside_pre;
 
 /// Convert HTML or a parsed [`Tree`] / [`Node`] to Markdown.
@@ -116,7 +116,26 @@ impl HtmlToMarkdown {
         Ok(Tree(inner))
     }
 
-    pub(crate) fn tree_to_markdown(&self, root: &Node<'_>) -> String {
+    pub(crate) fn tree_to_markdown(&self, root: &Node<'_>) -> std::io::Result<String> {
+        let depth = match self.handlers.options.nesting_depth_limit {
+            NestingDepthLimit::Unlimited => node::Depth::UNLIMITED,
+            NestingDepthLimit::Error(limit) => {
+                root.validate_depth(limit)?;
+                node::Depth::UNLIMITED
+            }
+            NestingDepthLimit::Omit(0) => return Ok(String::new()),
+            NestingDepthLimit::Omit(limit) => node::Depth::from_limit(limit),
+        };
+        let limited;
+        let root = if depth.is_limited() || root.depth.is_limited() {
+            let Some(node) = root.clone().within(depth) else {
+                return Ok(String::new());
+            };
+            limited = node;
+            &limited
+        } else {
+            root
+        };
         self.handlers.emit_doc_enter();
         let mut content = String::new();
 
@@ -154,11 +173,14 @@ impl HtmlToMarkdown {
         }
 
         self.handlers.emit_doc_leave();
-        content
+        Ok(content)
     }
 
     /// Convert HTML or a parsed [`Tree`] / [`Node`] to Markdown.
     pub fn convert<I: ConvertInput>(&self, input: I) -> std::io::Result<String> {
+        if self.handlers.options.nesting_depth_limit == NestingDepthLimit::Omit(0) {
+            return Ok(String::new());
+        }
         input.convert_with(self)
     }
 }

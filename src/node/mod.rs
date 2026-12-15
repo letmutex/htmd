@@ -1,5 +1,7 @@
 mod attrs;
 mod children;
+mod depth;
+pub(crate) use depth::Depth;
 mod serialize;
 mod text;
 mod tree;
@@ -77,36 +79,59 @@ pub(crate) enum NodeInner<'a> {
 ///
 /// Equality (`PartialEq`/`Eq`) and hashing (`Hash`) compare node identity.
 #[derive(Clone)]
-pub struct Node<'a>(pub(crate) NodeInner<'a>);
+pub struct Node<'a> {
+    pub(crate) inner: NodeInner<'a>,
+    pub(crate) depth: Depth,
+}
 
 impl<'a> Node<'a> {
     #[cfg(feature = "ego-tree")]
     #[inline]
     pub(crate) fn from_ego_ref(node: ego_tree::NodeRef<'a, EgoNodeData>) -> Self {
-        Self(NodeInner::Ego(node))
+        Self {
+            inner: NodeInner::Ego(node),
+            depth: Depth::UNLIMITED,
+        }
     }
 
     #[cfg(feature = "rcdom")]
     #[inline]
     pub(crate) fn from_rc_borrowed(node: &'a Rc<markup5ever_rcdom::Node>) -> Self {
-        Self(NodeInner::Rc(RcNode::Borrowed(node)))
+        Self {
+            inner: NodeInner::Rc(RcNode::Borrowed(node)),
+            depth: Depth::UNLIMITED,
+        }
     }
 
     #[cfg(feature = "rcdom")]
     #[inline]
     pub(crate) fn from_rc_owned(node: Rc<markup5ever_rcdom::Node>) -> Self {
-        Self(NodeInner::Rc(RcNode::Owned(node)))
+        Self {
+            inner: NodeInner::Rc(RcNode::Owned(node)),
+            depth: Depth::UNLIMITED,
+        }
     }
 
     #[inline]
     pub(crate) fn from_synthetic_element(synth: &'a SyntheticTextElement<'a>) -> Self {
-        Self(NodeInner::SyntheticElement(synth))
+        Self {
+            inner: NodeInner::SyntheticElement(synth),
+            depth: Depth::UNLIMITED,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn from_synthetic_text(synth: &'a SyntheticTextElement<'a>) -> Self {
+        Self {
+            inner: NodeInner::SyntheticText(synth),
+            depth: Depth::UNLIMITED,
+        }
     }
 
     /// The kind of this DOM node.
     #[inline]
     pub fn node_type(&self) -> NodeType {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => DomNode::node_type(*node),
             #[cfg(feature = "rcdom")]
@@ -119,7 +144,7 @@ impl<'a> Node<'a> {
     /// The element tag name if this node is an HTML element, or `None` otherwise.
     #[inline]
     pub fn tag_name(&self) -> Option<&str> {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Element(elem) => Some(&elem.name.local),
@@ -138,7 +163,7 @@ impl<'a> Node<'a> {
     /// The text contents if this node is a text node, or `None` otherwise.
     #[inline]
     pub fn text(&self) -> Option<NodeStr<'_>> {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Text(contents) => Some(NodeStr(NodeStrInner::Borrowed(contents))),
@@ -166,7 +191,7 @@ impl<'a> Node<'a> {
     /// Borrow the element's attributes, or an empty view for non-elements.
     #[inline]
     pub fn attrs(&self) -> NodeAttrs<'_> {
-        let inner = match &self.0 {
+        let inner = match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Element(elem) => NodeAttrsInner::Slice(&elem.attrs),
@@ -188,24 +213,29 @@ impl<'a> Node<'a> {
     /// The parent node, if any.
     #[inline]
     pub fn parent(&self) -> Option<Node<'a>> {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => node.parent().map(Node::from_ego_ref),
             #[cfg(feature = "rcdom")]
             NodeInner::Rc(node) => get_rc_parent(node.as_rc()).map(Node::from_rc_owned),
             NodeInner::SyntheticElement(synth) => synth.parent.clone(),
-            NodeInner::SyntheticText(synth) => Some(Node(NodeInner::SyntheticElement(synth))),
+            NodeInner::SyntheticText(synth) => Some(Node::from_synthetic_element(synth)),
         }
+        .map(|parent| parent.with_depth(self.parent_depth()))
     }
 
     /// The previous sibling node under the same parent, if any.
     #[inline]
     pub fn prev_sibling(&self) -> Option<Node<'a>> {
-        match &self.0 {
+        let depth = self.parent_depth();
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
-            NodeInner::Ego(node) => node.prev_sibling().map(Node::from_ego_ref),
+            NodeInner::Ego(node) => {
+                std::iter::successors(node.prev_sibling(), |n| n.prev_sibling())
+                    .find_map(|n| Node::from_ego_ref(n).within(depth))
+            }
             #[cfg(feature = "rcdom")]
-            NodeInner::Rc(node) => get_rc_sibling(node.as_rc(), -1),
+            NodeInner::Rc(node) => get_rc_sibling(node.as_rc(), -1, depth),
             NodeInner::SyntheticElement(_) | NodeInner::SyntheticText(_) => None,
         }
     }
@@ -213,11 +243,15 @@ impl<'a> Node<'a> {
     /// The next sibling node under the same parent, if any.
     #[inline]
     pub fn next_sibling(&self) -> Option<Node<'a>> {
-        match &self.0 {
+        let depth = self.parent_depth();
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
-            NodeInner::Ego(node) => node.next_sibling().map(Node::from_ego_ref),
+            NodeInner::Ego(node) => {
+                std::iter::successors(node.next_sibling(), |n| n.next_sibling())
+                    .find_map(|n| Node::from_ego_ref(n).within(depth))
+            }
             #[cfg(feature = "rcdom")]
-            NodeInner::Rc(node) => get_rc_sibling(node.as_rc(), 1),
+            NodeInner::Rc(node) => get_rc_sibling(node.as_rc(), 1, depth),
             NodeInner::SyntheticElement(_) | NodeInner::SyntheticText(_) => None,
         }
     }
@@ -225,37 +259,49 @@ impl<'a> Node<'a> {
     /// The first direct child node, if any.
     #[inline]
     pub fn first_child(&self) -> Option<Node<'a>> {
-        match &self.0 {
-            #[cfg(feature = "ego-tree")]
-            NodeInner::Ego(node) => node.first_child().map(Node::from_ego_ref),
-            #[cfg(feature = "rcdom")]
-            NodeInner::Rc(node) => node
-                .as_rc()
-                .children
-                .borrow()
-                .first()
-                .cloned()
-                .map(Node::from_rc_owned),
-            NodeInner::SyntheticElement(synth) => Some(Node(NodeInner::SyntheticText(synth))),
-            NodeInner::SyntheticText(_) => None,
-        }
+        self.edge_child(false)
     }
 
     /// The last direct child node, if any.
     #[inline]
     pub fn last_child(&self) -> Option<Node<'a>> {
-        match &self.0 {
+        self.edge_child(true)
+    }
+
+    fn edge_child(&self, from_back: bool) -> Option<Node<'a>> {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
-            NodeInner::Ego(node) => node.last_child().map(Node::from_ego_ref),
+            NodeInner::Ego(node) => {
+                let mut iter = node.children();
+                while let Some(child) = if from_back {
+                    iter.next_back()
+                } else {
+                    iter.next()
+                } {
+                    if let Some(child) = Node::from_ego_ref(child).within(self.depth) {
+                        return Some(child);
+                    }
+                }
+                None
+            }
             #[cfg(feature = "rcdom")]
-            NodeInner::Rc(node) => node
-                .as_rc()
-                .children
-                .borrow()
-                .last()
-                .cloned()
-                .map(Node::from_rc_owned),
-            NodeInner::SyntheticElement(synth) => Some(Node(NodeInner::SyntheticText(synth))),
+            NodeInner::Rc(node) => {
+                let children = node.as_rc().children.borrow();
+                let mut iter = children.iter();
+                while let Some(child) = if from_back {
+                    iter.next_back()
+                } else {
+                    iter.next()
+                } {
+                    if let Some(depth) = self.depth.descend(DomNode::node_type(child)) {
+                        return Some(Node::from_rc_owned(Rc::clone(child)).with_depth(depth));
+                    }
+                }
+                None
+            }
+            NodeInner::SyntheticElement(synth) => {
+                Some(Node::from_synthetic_text(synth).with_depth(self.depth))
+            }
             NodeInner::SyntheticText(_) => None,
         }
     }
@@ -263,7 +309,7 @@ impl<'a> Node<'a> {
     /// Borrow a view of the direct child nodes.
     #[inline]
     pub fn children(&self) -> NodeChildren<'_> {
-        let inner = match &self.0 {
+        let inner = match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => NodeChildrenInner::Ego(*node),
             #[cfg(feature = "rcdom")]
@@ -273,12 +319,21 @@ impl<'a> Node<'a> {
             NodeInner::SyntheticElement(synth) => NodeChildrenInner::Synthetic(synth),
             NodeInner::SyntheticText(_) => NodeChildrenInner::Empty,
         };
-        NodeChildren(inner)
+        NodeChildren {
+            inner,
+            depth: self.depth,
+        }
     }
 
     /// Return the first node in this subtree (including `self`) matching `predicate`.
     pub fn find(&self, mut predicate: impl FnMut(&Node<'_>) -> bool) -> Option<Node<'a>> {
-        match &self.0 {
+        if self.depth.is_limited() {
+            return self.edges().find_map(|edge| match edge {
+                depth::Edge::Open(node) if predicate(&node) => Some(node),
+                _ => None,
+            });
+        }
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => node
                 .descendants()
@@ -295,7 +350,7 @@ impl<'a> Node<'a> {
                 if predicate(self) {
                     return Some(self.clone());
                 }
-                let text = Node(NodeInner::SyntheticText(synth));
+                let text = Node::from_synthetic_text(synth);
                 predicate(&text).then_some(text)
             }
             NodeInner::SyntheticText(_) => predicate(self).then(|| self.clone()),
@@ -323,7 +378,7 @@ impl<'a> Node<'a> {
     /// The comment contents if this node is a comment node, or `None` otherwise.
     #[inline]
     pub fn comment(&self) -> Option<&str> {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Comment(contents) => Some(contents),
@@ -340,7 +395,7 @@ impl<'a> Node<'a> {
 
     #[inline]
     pub(crate) fn qual_name(&self) -> Option<&QualName> {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Element(elem) => Some(&elem.name),
@@ -368,12 +423,22 @@ fn get_rc_parent(node: &Rc<markup5ever_rcdom::Node>) -> Option<Rc<markup5ever_rc
 
 #[cfg(feature = "rcdom")]
 #[inline]
-fn get_rc_sibling<'a>(node: &Rc<markup5ever_rcdom::Node>, offset: isize) -> Option<Node<'a>> {
+fn get_rc_sibling<'a>(
+    node: &Rc<markup5ever_rcdom::Node>,
+    offset: isize,
+    depth: Depth,
+) -> Option<Node<'a>> {
     let parent = get_rc_parent(node)?;
     let children = parent.children.borrow();
     let idx = children.iter().position(|child| Rc::ptr_eq(child, node))?;
-    let target = idx.checked_add_signed(offset)?;
-    children.get(target).cloned().map(Node::from_rc_owned)
+    let mut index = idx;
+    loop {
+        index = index.checked_add_signed(offset)?;
+        let child = children.get(index)?;
+        if let Some(remaining) = depth.descend(DomNode::node_type(child)) {
+            return Some(Node::from_rc_owned(Rc::clone(child)).with_depth(remaining));
+        }
+    }
 }
 
 #[cfg(feature = "rcdom")]
@@ -394,7 +459,7 @@ fn find_rc_children<'a>(
 impl PartialEq for Node<'_> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
+        match (&self.inner, &other.inner) {
             #[cfg(feature = "ego-tree")]
             (NodeInner::Ego(a), NodeInner::Ego(b)) => a == b,
             #[cfg(feature = "rcdom")]
@@ -411,7 +476,7 @@ impl Eq for Node<'_> {}
 impl std::hash::Hash for Node<'_> {
     #[inline]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => {
                 0u8.hash(state);
@@ -437,7 +502,7 @@ impl std::hash::Hash for Node<'_> {
 
 impl std::fmt::Debug for Node<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self.0 {
+        match &self.inner {
             #[cfg(feature = "ego-tree")]
             NodeInner::Ego(node) => match node.value() {
                 EgoNodeData::Document | EgoNodeData::DocumentFragment => {

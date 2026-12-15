@@ -17,6 +17,7 @@
 | `preformatted_code` | `bool` | `false` | Preserve whitespace inside inline `<code>`. |
 | `pad_table_cells` | `bool` | `true` | Pad Markdown table cells to align columns. |
 | `bare_pre_as_code_block` | `bool` | `false` | Convert block-level `<pre>` without `<code>` to a code block. Ignored in `Faithful` mode. |
+| `nesting_depth_limit` | `NestingDepthLimit`: `Unlimited`, `Error(usize)`, or `Omit(usize)` | `Unlimited` | Reject excessive nesting or omit deeper subtrees during conversion. |
 | `translation_mode` | `TranslationMode`: `Pure`, `Faithful` | `Pure` | `Pure` always translates to Markdown; `Faithful` preserves raw HTML when attributes or structure cannot be represented in Markdown. |
 
 ## Parser Option

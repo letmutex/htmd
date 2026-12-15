@@ -82,7 +82,7 @@ impl DomNode for &Rc<RcDomNode> {
         f(RcChildCursor(children.iter()))
     }
 
-    fn can_combine_with(self, other: Self) -> bool {
+    fn can_combine_with(self, other: Self, omit_child_elements: bool) -> bool {
         let NodeData::Element {
             name: name1,
             attrs: attrs1,
@@ -110,12 +110,8 @@ impl DomNode for &Rc<RcDomNode> {
             return false;
         }
 
-        let c1 = self.children.borrow();
-        let c2 = other.children.borrow();
-        if c1.len() != 1
-            || c2.len() != 1
-            || !matches!(c1[0].data, NodeData::Text { .. })
-            || !matches!(c2[0].data, NodeData::Text { .. })
+        if !self.has_combinable_text(omit_child_elements)
+            || !other.has_combinable_text(omit_child_elements)
         {
             return false;
         }
@@ -124,15 +120,6 @@ impl DomNode for &Rc<RcDomNode> {
             && template_contents1.borrow().is_none()
             && template_contents2.borrow().is_none()
             && attrs1 == attrs2
-    }
-
-    #[inline]
-    fn push_single_text(self, out: &mut String) {
-        let children = self.children.borrow();
-        let NodeData::Text { contents } = &children[0].data else {
-            unreachable!("compatible elements have one text child");
-        };
-        out.push_str(&contents.borrow());
     }
 
     fn serialize_html(self, traversal_scope: TraversalScope) -> io::Result<String> {

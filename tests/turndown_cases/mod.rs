@@ -144,6 +144,7 @@ fn run_cases() {
                 pad_table_cells: true,
                 bare_pre_as_code_block: false,
                 translation_mode,
+                nesting_depth_limit: Default::default(),
             })
             .build();
 
