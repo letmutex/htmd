@@ -20,7 +20,7 @@ An HTML to Markdown converter for Rust, inspired by [turndown.js](https://github
 Add the dependency
 
 ```toml
-htmd = "0.7"
+htmd = "0.8"
 ```
 
 ### Basic
