@@ -1,6 +1,8 @@
 use pretty_assertions::assert_eq;
 
-use crate::common::convert_pure;
+use pulldown_cmark::Options as CommonMarkOptions;
+
+use crate::common::{convert_pure, render_markdown};
 
 #[test]
 fn image_title_stays_outside_an_angle_bracket_destination() {
@@ -56,4 +58,18 @@ fn misnested_formatting_does_not_duplicate_or_lose_text() {
     let markdown = htmd::convert("<p><b>one<i>two</b>three</i>four").unwrap();
 
     assert_eq!("**one*two****three*four", markdown);
+}
+
+/// Pretty-printed HTML indents the text after a `<br>`. That text starts a
+/// line, so a marker in it must be escaped just as at the start of a block.
+#[test]
+fn pure_marker_after_br_stays_text() {
+    let html = "<p>Steps:<br>\n    1. Open<br>\n    - Close<br>\n    # Done</p>";
+    let markdown = convert_pure(html).unwrap();
+
+    assert_eq!("Steps:  \n1\\. Open  \n\\- Close  \n\\# Done", markdown);
+    assert_eq!(
+        "<p>Steps:<br />\n1. Open<br />\n- Close<br />\n# Done</p>\n",
+        render_markdown(&markdown, CommonMarkOptions::empty())
+    );
 }
