@@ -175,9 +175,8 @@ fn walk_text(
     //
     // Without that flag the leading space survives, so `escape_if_needed`
     // reads it rather than the marker behind it. That is right mid-line, which
-    // is what a clear flag usually means, but wrong after an inline construct
-    // which ends the line -- `<br>` outside faithful mode -- where such a
-    // marker is left unescaped.
+    // is what a clear flag usually means; `walk_children_generic` sets the flag
+    // after output which ends a line, such as `<br>` outside faithful mode.
     let text = compress_whitespace(text);
     let text = if trim_leading_spaces {
         text.trim_start_matches(' ')
@@ -390,8 +389,10 @@ fn walk_children_generic<N: DomNode>(
             );
 
             if output.len() > output_len {
-                // Something was appended, update the flag
-                trim_leading_spaces = trims_spaces;
+                // Something was appended, update the flag. Output ending a line
+                // (`<br>`) leaves the next text at a line start, so its leading
+                // spaces must go before a marker such as `1.` or `#` is looked for.
+                trim_leading_spaces = trims_spaces || (!context.literal && output.ends_with('\n'));
             }
         }
     });
