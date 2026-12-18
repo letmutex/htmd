@@ -73,3 +73,30 @@ fn pure_marker_after_br_stays_text() {
         render_markdown(&markdown, CommonMarkOptions::empty())
     );
 }
+
+/// Indenting a nested block trimmed the trailing spaces of every line, which
+/// turned the two-space hard break written for a `<br>` into a soft break.
+#[test]
+fn pure_br_in_list_item_stays_a_hard_break() {
+    let markdown = convert_pure("<ul><li>a<br>b</li></ul>").unwrap();
+
+    assert_eq!("*   a  \n    b", markdown);
+    assert_eq!(
+        "<ul>\n<li>a<br />\nb</li>\n</ul>\n",
+        render_markdown(&markdown, CommonMarkOptions::empty())
+    );
+
+    let markdown =
+        convert_pure("<ol><li><ul><li>a<br>b<br>c</li><li>d</li></ul></li></ol>").unwrap();
+
+    assert_eq!("1.  *   a  \n        b  \n        c\n    *   d", markdown);
+}
+
+/// An empty item nested in a list item is a marker alone on its line; the
+/// spaces after it are padding, not a hard break.
+#[test]
+fn pure_empty_nested_list_item_keeps_trimmed_marker() {
+    let markdown = convert_pure("<ul><li><ol><li></li><li>b</li></ol></li></ul>").unwrap();
+
+    assert_eq!("*   1.\n    2.  b", markdown);
+}

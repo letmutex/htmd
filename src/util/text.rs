@@ -210,6 +210,36 @@ pub(crate) fn compress_whitespace(input: &str) -> Cow<'_, str> {
     Cow::Owned(result)
 }
 
+/// Trim trailing whitespace, but keep a CommonMark
+/// [hard line break](https://spec.commonmark.org/0.31.2/#hard-line-breaks):
+/// two or more spaces after text, when another non-blank line follows.
+fn trim_line_end_keeping_hard_break(line: &str, next_is_blank: bool) -> &str {
+    let trimmed = line.trim_end_matches(is_document_whitespace);
+    let trailing = &line[trimmed.len()..];
+    if !next_is_blank
+        && !trimmed.is_empty()
+        && !is_bare_list_marker(trimmed)
+        && trailing.len() >= 2
+        && trailing.bytes().all(|b| b == b' ')
+    {
+        line
+    } else {
+        trimmed
+    }
+}
+
+/// An empty list item's line: markers only, after any block quote prefix.
+fn is_bare_list_marker(line: &str) -> bool {
+    line.split_whitespace().all(|token| {
+        let digits = token.trim_end_matches(['.', ')']);
+        matches!(token, "*" | "-" | "+")
+            || token.bytes().all(|b| b == b'>')
+            || (digits.len() < token.len()
+                && !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 pub(crate) fn indent_text_except_first_line(
     text: &str,
     indent: usize,
@@ -221,9 +251,13 @@ pub(crate) fn indent_text_except_first_line(
     let newline_count = text.bytes().filter(|&b| b == b'\n').count();
     let estimated_capacity = text.len() + newline_count * indent;
     let mut result = String::with_capacity(estimated_capacity);
-    for (idx, line) in text.lines().enumerate() {
+    let mut lines = text.lines().enumerate().peekable();
+    while let Some((idx, line)) = lines.next() {
         let line = if trim_line_end {
-            line.trim_end_matches(is_document_whitespace)
+            let next_is_blank = lines
+                .peek()
+                .is_none_or(|(_, next)| next.trim_end_matches(is_document_whitespace).is_empty());
+            trim_line_end_keeping_hard_break(line, next_is_blank)
         } else {
             line
         };
