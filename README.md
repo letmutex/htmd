@@ -15,6 +15,28 @@ An HTML to Markdown converter for Rust, inspired by [turndown.js](https://github
 
 *Looking for the cli tool? Try [htmd-cli](https://github.com/letmutex/htmd-cli) now!*
 
+### Comparison with Pandoc
+
+htmd is a Rust library for HTML-to-Markdown conversion. [Pandoc](https://pandoc.org/)
+is a command-line converter for many document formats. To compare HTML-to-Markdown
+output, select Pandoc's [CommonMark writer](https://pandoc.org/MANUAL.html#option--to):
+
+```sh
+printf '%s' '<ul><li>One</li><li>Two</li></ul>' | pandoc -f html -t commonmark
+```
+
+These examples use `htmd::convert(html)` with its defaults and Pandoc 3.1.11.1
+with the same flags. The comparison ignores only the final newline.
+
+- `<h2>Overview</h2><p><strong>Bold</strong> and <em>emphasis</em>.</p>` produces
+  `## Overview`, a blank line, and `**Bold** and *emphasis*.` in both.
+- `<ul><li>One</li><li>Two</li></ul>` produces `*` bullets with three spaces in
+  htmd and `-` bullets with one space in Pandoc. For this list, setting htmd's
+  `bullet_list_marker` to `BulletListMarker::Dash` and `ul_bullet_spacing` to `1`
+  matches the Pandoc output. See [conversion options](docs/options.md).
+
+These examples don't imply identical output for other HTML.
+
 # Usages
 
 Add the dependency
