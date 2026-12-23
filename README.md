@@ -45,16 +45,22 @@ assert_eq!("", converter.convert("<script>let x = 0;</script>").unwrap());
 ### Options
 
 ```rust
-use htmd::{options::Options, HtmlToMarkdown};
+use htmd::HtmlToMarkdown;
+use htmd::options::{HeadingStyle, NestingDepthLimit, Options};
 
 let converter = HtmlToMarkdown::builder()
     .options(Options {
-        heading_style: htmd::options::HeadingStyle::Setex,
+        heading_style: HeadingStyle::Setex,
+         pad_table_cells: false, // Pad by default
+         bare_pre_as_code_block: true, // Disabled by default
+         nesting_depth_limit: NestingDepthLimit::Omit(256), // Drop deep nodes
         ..Default::default()
     })
     .build();
 assert_eq!("Heading\n=======", converter.convert("<h1>Heading</h1>").unwrap());
 ```
+
+See [options.md](docs/options.md) for all available options.
 
 ### Custom tag handlers
 
