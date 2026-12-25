@@ -1,9 +1,11 @@
+use std::borrow::Cow;
+
 use crate::{
     element_handler::{
         Context, Element, HandlerResult, Handlers, element_util::serialize_if_extra_attrs_or_inline,
     },
     html_block::starts_html_block,
-    options::HeadingStyle,
+    options::{BrStyle, HeadingStyle},
     util::text::TrimDocumentWhitespace,
 };
 
@@ -30,10 +32,14 @@ pub(super) fn headings_handler(
     // block syntax the block scan matches first, so it is safe. Empty content
     // has no setext spelling at all -- its underline is empty too, leaving
     // nothing behind -- so it falls back to ATX as well. See the "Headings" and
-    // "Paragraphs" sections of `translation_approach.md`.
+    // "Paragraphs" sections of `translation_approach.md`. A blank line would end
+    // a setext heading, leaving only the lines after it above the underline.
     let use_setext = (level == 1 || level == 2)
         && handlers.options().heading_style == HeadingStyle::Setex
         && !content.is_empty()
+        && !content
+            .lines()
+            .any(|line| line.trim_document_whitespace().is_empty())
         && !starts_html_block(content);
 
     let mut result = String::from("\n\n");
@@ -49,11 +55,36 @@ pub(super) fn headings_handler(
         // would leave trailing whitespace on the line.
         if !content.is_empty() {
             result.push(' ');
-            push_escaping_closing_sequence(&mut result, content);
+            let content = join_lines(content, handlers.options().br_style);
+            push_escaping_closing_sequence(&mut result, &content);
         }
         result.push_str("\n\n");
     }
     Some(result.into())
+}
+
+/// Puts ATX content on the single line it has to fit on, with a space for each
+/// `<br>`, as in a table cell. Content holding a block, which a blank line sets
+/// off, stays as it is: joined, its markers would be read as text.
+fn join_lines(content: &str, br_style: BrStyle) -> Cow<'_, str> {
+    if !content.contains('\n') || content.contains("\n\n") {
+        return content.into();
+    }
+    let mut lines = content.lines().peekable();
+    let mut output = String::with_capacity(content.len());
+    while let Some(line) = lines.next() {
+        let is_last = lines.peek().is_none();
+        let line = match line.strip_suffix('\\') {
+            Some(text) if !is_last && br_style == BrStyle::Backslash => text,
+            _ => line,
+        };
+        let line = line.trim_document_whitespace();
+        if !output.is_empty() && !line.is_empty() {
+            output.push(' ');
+        }
+        output.push_str(line);
+    }
+    output.into()
 }
 
 /// Writes ATX content, escaping a trailing `#` run CommonMark would read as its
