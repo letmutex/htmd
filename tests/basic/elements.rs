@@ -62,6 +62,8 @@ fn atx_heading_joins_its_lines() {
             (r"<h1>a\<br>b</h1>", r"# a\\ b"),
             // A block keeps the lines which make it one.
             ("<h1>a<hr>b</h1>", "# a\n\n* * *\n\nb"),
+            ("<h1><pre><code>a\nb</code></pre></h1>", "# ```\na\nb\n```"),
+            ("<h1><ul><li>a</li><li>b</li></ul></h1>", "# *   a\n*   b"),
         ] {
             assert_eq!(expected, converter.convert(html).unwrap(), "{html}");
         }

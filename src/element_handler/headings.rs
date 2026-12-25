@@ -19,6 +19,9 @@ pub(super) fn headings_handler(
     let level = element.tag.chars().nth(1).unwrap() as u32 - '0' as u32;
     // A heading is a leaf block: its children begin an inline context.
     let content = handlers.walk_children_content(element.node, Context::INLINE);
+    // A blank line sets off a block. Trimming removes the one around a block
+    // which is the only content.
+    let holds_block = content.contains("\n\n");
     let content = content.trim_document_whitespace();
 
     // Only pure mode gets here in an inline context, which holds no block and
@@ -55,7 +58,13 @@ pub(super) fn headings_handler(
         // would leave trailing whitespace on the line.
         if !content.is_empty() {
             result.push(' ');
-            let content = join_lines(content, handlers.options().br_style);
+            // The lines of a block stay as they are: joined, its markers would
+            // be read as text.
+            let content = if holds_block {
+                content.into()
+            } else {
+                join_lines(content, handlers.options().br_style)
+            };
             push_escaping_closing_sequence(&mut result, &content);
         }
         result.push_str("\n\n");
@@ -64,10 +73,9 @@ pub(super) fn headings_handler(
 }
 
 /// Puts ATX content on the single line it has to fit on, with a space for each
-/// `<br>`, as in a table cell. Content holding a block, which a blank line sets
-/// off, stays as it is: joined, its markers would be read as text.
+/// `<br>`, as in a table cell.
 fn join_lines(content: &str, br_style: BrStyle) -> Cow<'_, str> {
-    if !content.contains('\n') || content.contains("\n\n") {
+    if !content.contains('\n') {
         return content.into();
     }
     let mut lines = content.lines().peekable();
