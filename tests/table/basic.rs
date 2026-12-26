@@ -32,6 +32,80 @@ fn table_rows_do_not_drop_cells_beyond_the_header_width() {
 }
 
 #[test]
+fn row_headers_keep_their_column() {
+    let markdown = htmd::convert(
+        r#"
+        <table>
+            <thead>
+                <tr><td></td><th>2024</th><th>2025</th></tr>
+            </thead>
+            <tbody>
+                <tr><th scope="row">Revenue</th><td>10</td><td>12</td></tr>
+                <tr><th colspan="3">Costs</th></tr>
+                <tr><th scope="row">Rent</th><td>3</td><td>4</td></tr>
+            </tbody>
+        </table>
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        indoc!(
+            r#"
+            |         | 2024 | 2025 |
+            | ------- | ---- | ---- |
+            | Revenue | 10   | 12   |
+            | Costs   |      |      |
+            | Rent    | 3    | 4    |
+            "#
+        )
+        .trim(),
+        markdown
+    );
+}
+
+/// A `<th>` next to a `<td>` with content is the header of its row, so the row
+/// is not the table's header row, even when it comes first.
+#[test]
+fn a_first_row_with_a_row_header_is_a_body_row() {
+    let markdown = htmd::convert(
+        r#"
+        <table>
+            <tr><th>Name</th><td>Ada</td></tr>
+            <tr><th>Born</th><td>1815</td></tr>
+        </table>
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        indoc!(
+            r#"
+            |      |      |
+            | ---- | ---- |
+            | Name | Ada  |
+            | Born | 1815 |
+            "#
+        )
+        .trim(),
+        markdown
+    );
+}
+
+#[test]
+fn an_empty_corner_cell_leaves_the_first_row_the_header_row() {
+    for corner in ["", " ", "&nbsp;", "<!-- corner -->", "<br>"] {
+        let markdown = htmd::convert(format!(
+            "<table><tr><td>{corner}</td><th>A</th></tr><tr><th>b</th><td>1</td></tr></table>"
+        ))
+        .unwrap()
+        .replace('\u{a0}', " ");
+
+        assert_eq!("|   | A |\n| - | - |\n| b | 1 |", markdown, "{corner:?}");
+    }
+}
+
+#[test]
 fn malformed_table_foster_parenting_does_not_lose_visible_text() {
     let markdown = htmd::convert("<table>before<tr><th>heading</th></tr>after</table>").unwrap();
 
