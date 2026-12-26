@@ -377,7 +377,11 @@ fn extract_row_cells(handlers: &dyn Handlers, row_node: &Node<'_>) -> ExtractedR
             let cell_content = normalize_cell_content(res.content);
             if tag == Some("th") {
                 row.has_header = true;
-            } else if !cell_content.trim().is_empty() {
+            } else if !cell_content
+                .trim_matches(|ch: char| ch == '\\' || ch.is_whitespace())
+                .is_empty()
+            {
+                // The backslash is the one `BrStyle::Backslash` leaves of a `<br>`.
                 row.has_data = true;
             }
             row.cells.push(cell_content);

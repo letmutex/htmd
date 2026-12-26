@@ -1,4 +1,7 @@
-use htmd::{HtmlToMarkdown, options::Options};
+use htmd::{
+    HtmlToMarkdown,
+    options::{BrStyle, Options},
+};
 use indoc::indoc;
 use pretty_assertions::assert_eq;
 
@@ -103,6 +106,21 @@ fn an_empty_corner_cell_leaves_the_first_row_the_header_row() {
 
         assert_eq!("|   | A |\n| - | - |\n| b | 1 |", markdown, "{corner:?}");
     }
+}
+
+/// `BrStyle::Backslash` leaves a backslash of the `<br>`, which is not data.
+#[test]
+fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
+    let markdown = HtmlToMarkdown::builder()
+        .options(Options {
+            br_style: BrStyle::Backslash,
+            ..Default::default()
+        })
+        .build()
+        .convert("<table><tr><td><br></td><th>A</th></tr><tr><th>b</th><td>1</td></tr></table>")
+        .unwrap();
+
+    assert_eq!("| \\ | A |\n| - | - |\n| b | 1 |", markdown);
 }
 
 #[test]
