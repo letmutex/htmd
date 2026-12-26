@@ -77,8 +77,7 @@ fn extra_header_rows_are_written_as_html() {
 }
 
 /// A GFM row is all header cells or all body cells, so a `<th>` among a body
-/// row's `<td>`s would be dropped. Pure mode drops it, which leaves the
-/// row's `<td>` in the first column.
+/// row's `<td>`s is no longer a header. Pure mode writes it as a body cell.
 #[test]
 fn a_header_cell_in_a_body_row_is_written_as_html() {
     assert_html_fallback(
@@ -86,7 +85,7 @@ fn a_header_cell_in_a_body_row_is_written_as_html() {
             "<table><tbody><tr><th>A</th><th>B</th></tr>",
             "<tr><th>r</th><td>c</td></tr></tbody></table>"
         ),
-        "| A | B |\n| - | - |\n| c |   |",
+        "| A | B |\n| - | - |\n| r | c |",
     );
 }
 
@@ -192,14 +191,14 @@ fn a_thead_after_an_empty_tbody_is_written_as_html() {
 
 /// A GFM table's header row comes first, so a row of `<th>` following a body
 /// row can only become one by moving ahead of the rows it followed. Pure
-/// mode drops the row, as it drops a `<th>` among a body row's `<td>`s; the
-/// header it leaves empty is the one
+/// mode writes it as a body row, as it does a `<th>` among a body row's
+/// `<td>`s; the header it leaves empty is the one
 /// `pure_mode_writes_an_empty_header_row_for_a_headerless_table` covers.
 #[test]
 fn a_header_row_after_a_body_row_is_written_as_html() {
     assert_html_fallback(
         "<table><tbody><tr><td>1</td></tr><tr><th>H</th></tr></tbody></table>",
-        "|   |\n| - |\n| 1 |",
+        "|   |\n| - |\n| 1 |\n| H |",
     );
 }
 

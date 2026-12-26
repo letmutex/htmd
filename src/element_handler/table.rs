@@ -198,37 +198,17 @@ fn extract_thead(handlers: &dyn Handlers, thead_node: &Node<'_>, table: &mut Ext
     // nowhere to go.
     table.all_children_translated &= !has_multiple_rows && holds_only(thead_node, "tr");
 
-    extract_header_row(handlers, row_node.as_ref().unwrap_or(thead_node), table);
+    let row_node = row_node.as_ref().unwrap_or(thead_node);
+    let row = extract_row_cells(handlers, row_node);
+    set_header_row(row_node, row, table);
 }
 
-/// Fills `table.headers` from `row_node`, preferring its `th` cells and falling
-/// back to its `td` cells when it holds no `th`.
-fn extract_header_row(handlers: &dyn Handlers, row_node: &Node<'_>, table: &mut ExtractedTable) {
-    if take_header_cells(handlers, row_node, table) {
-        return;
-    }
-    // Neither case left gives a header row a GFM table can hold: the `td`
-    // fallback promotes data cells to something the HTML did not say they were,
-    // and a row holding neither kind of cell leaves no header at all.
-    let (headers, _) = extract_row_cells(handlers, row_node, "td");
-    table.all_children_translated = false;
-    table.headers = headers;
-}
-
-/// Makes `row_node`'s `th` cells `table.headers`, reporting whether it held
-/// any.
-fn take_header_cells(
-    handlers: &dyn Handlers,
-    row_node: &Node<'_>,
-    table: &mut ExtractedTable,
-) -> bool {
-    let (headers, translated) = extract_row_cells(handlers, row_node, "th");
-    if headers.is_empty() {
-        return false;
-    }
-    table.all_children_translated &= translated;
-    table.headers = headers;
-    true
+/// Makes `row`, the cells of `row_node`, the header row of `table`.
+fn set_header_row(row_node: &Node<'_>, row: ExtractedRow, table: &mut ExtractedTable) {
+    // The cells of a GFM header row are all header cells, so a `<td>` here is
+    // promoted to something the HTML did not say it was.
+    table.all_children_translated &= row.all_cells_translated && holds_only(row_node, "th");
+    table.headers = row.cells;
 }
 
 fn extract_section_rows(
@@ -246,7 +226,7 @@ fn extract_section_rows(
     }
 }
 
-/// Appends `row_node` to `table`, as its header row where it holds `th` cells
+/// Appends `row_node` to `table`, as its header row where it heads the columns
 /// and no header row has been found yet, and as a body row otherwise.
 fn extract_row(
     handlers: &dyn Handlers,
@@ -254,28 +234,28 @@ fn extract_row(
     table: &mut ExtractedTable,
     has_thead: &mut bool,
 ) {
+    let row = extract_row_cells(handlers, row_node);
+
     // A GFM table's header row comes first, so a `<th>` row following a body
     // row cannot become one without reordering the table.
     if !*has_thead
         && table.headers.is_empty()
         && table.rows.is_empty()
-        && take_header_cells(handlers, row_node, table)
+        && row.has_header
+        && !row.has_data
     {
+        set_header_row(row_node, row, table);
         *has_thead = true;
         return;
     }
 
-    extract_body_row(handlers, row_node, table);
-}
-
-/// Appends `row_node`'s `td` cells to `table.rows`.
-fn extract_body_row(handlers: &dyn Handlers, row_node: &Node<'_>, table: &mut ExtractedTable) {
-    let (cells, translated) = extract_row_cells(handlers, row_node, "td");
-    // A row which yields no cells is dropped rather than written as the empty
-    // Markdown row it has no content for.
-    table.all_children_translated &= translated && !cells.is_empty();
-    if !cells.is_empty() {
-        table.rows.push(cells);
+    // The cells of a GFM body row are all data cells, so a `<th>` here loses
+    // being a header. A row which yields no cells is dropped rather than
+    // written as the empty Markdown row it has no content for.
+    table.all_children_translated &=
+        row.all_cells_translated && holds_only(row_node, "td") && !row.cells.is_empty();
+    if !row.cells.is_empty() {
+        table.rows.push(row.cells);
     }
 }
 
@@ -353,21 +333,35 @@ fn is_inside_table_cell(node: &Node<'_>) -> bool {
     false
 }
 
+struct ExtractedRow {
+    /// The `th` and `td` cells in the order the row holds them, so that each one
+    /// stays in its column.
+    cells: Vec<String>,
+    all_cells_translated: bool,
+    /// Whether the row holds a `th`.
+    has_header: bool,
+    /// Whether the row holds a `td` which is not empty. Next to one, a `th` is
+    /// the header of its row and not of a column.
+    has_data: bool,
+}
+
 /// Extract cells from a row node
-fn extract_row_cells(
-    handlers: &dyn Handlers,
-    row_node: &Node<'_>,
-    cell_tag: &str,
-) -> (Vec<String>, bool) {
-    let mut cells = Vec::new();
-    // A Markdown table row has nowhere to write an attribute either, so a `<tr>`
-    // carrying one takes the whole table to HTML. Neither can it hold a cell of
-    // the other kind -- a GFM row is all header or all body -- nor any of the
-    // other elements a `<tr>` may hold, such as a `<script>`.
-    let mut all_translated = has_no_attributes(row_node) && holds_only(row_node, cell_tag);
+fn extract_row_cells(handlers: &dyn Handlers, row_node: &Node<'_>) -> ExtractedRow {
+    let mut row = ExtractedRow {
+        cells: Vec::new(),
+        // A Markdown table row has nowhere to write an attribute either, so a
+        // `<tr>` carrying one takes the whole table to HTML. Neither can it hold
+        // a cell of the other kind -- a GFM row is all header or all body -- nor
+        // any of the other elements a `<tr>` may hold, such as a `<script>`,
+        // which the callers check once they know which kind of row this is.
+        all_cells_translated: has_no_attributes(row_node),
+        has_header: false,
+        has_data: false,
+    };
 
     for cell_node in row_node.children().iter() {
-        if get_node_tag_name(&cell_node) == Some(cell_tag) {
+        let tag = get_node_tag_name(&cell_node);
+        if matches!(tag, Some("th" | "td")) {
             // See `extract_table_content`: a cell of a translated table is
             // always in a block context.
             let Some(res) = handlers.handle(&cell_node, Context::BLOCK) else {
@@ -378,14 +372,23 @@ fn extract_row_cells(
             // cells, rows or sections -- is already ruled out by `holds_only`,
             // and a `<caption>` takes the table to HTML whatever it holds.
             if !res.markdown_translated || holds_a_comment_with_a_pipe(&cell_node) {
-                all_translated = false;
+                row.all_cells_translated = false;
             }
             let cell_content = normalize_cell_content(res.content);
-            cells.push(cell_content);
+            if tag == Some("th") {
+                row.has_header = true;
+            } else if !cell_content
+                .trim_matches(|ch: char| ch == '\\' || ch.is_whitespace())
+                .is_empty()
+            {
+                // The backslash is the one `BrStyle::Backslash` leaves of a `<br>`.
+                row.has_data = true;
+            }
+            row.cells.push(cell_content);
         }
     }
 
-    (cells, all_translated)
+    row
 }
 
 fn trim_document_whitespace_in_place(text: &mut String) {
