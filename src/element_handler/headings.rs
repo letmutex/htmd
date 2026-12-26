@@ -35,19 +35,18 @@ pub(super) fn headings_handler(
     // block syntax the block scan matches first, so it is safe. Empty content
     // has no setext spelling at all -- its underline is empty too, leaving
     // nothing behind -- so it falls back to ATX as well. See the "Headings" and
-    // "Paragraphs" sections of `translation_approach.md`. A blank line would end
-    // a setext heading, leaving only the lines after it above the underline.
+    // "Paragraphs" sections of `translation_approach.md`. A block's blank line
+    // would end a setext heading.
     let use_setext = (level == 1 || level == 2)
         && handlers.options().heading_style == HeadingStyle::Setex
         && !content.is_empty()
-        && !content
-            .lines()
-            .any(|line| line.trim_document_whitespace().is_empty())
+        && !holds_block
         && !starts_html_block(content);
 
     let mut result = String::from("\n\n");
     if use_setext {
-        result.push_str(content);
+        let content = fill_blank_lines(content);
+        result.push_str(&content);
         result.push('\n');
         let ch = if level == 1 { "=" } else { "-" };
         result.push_str(&ch.repeat(content.chars().count()));
@@ -70,6 +69,21 @@ pub(super) fn headings_handler(
         result.push_str("\n\n");
     }
     Some(result.into())
+}
+
+/// Writes a `<br>` that is alone on its line as a backslash. As two spaces it
+/// would be a blank line, which ends a setext heading and leaves only the lines
+/// after it above the underline.
+fn fill_blank_lines(content: &str) -> Cow<'_, str> {
+    let is_blank = |line: &str| line.trim_document_whitespace().is_empty();
+    if !content.lines().any(is_blank) {
+        return content.into();
+    }
+    let lines: Vec<_> = content
+        .lines()
+        .map(|line| if is_blank(line) { "\\" } else { line })
+        .collect();
+    lines.join("\n").into()
 }
 
 /// Puts ATX content on the single line it has to fit on, with a space for each

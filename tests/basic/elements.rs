@@ -71,18 +71,38 @@ fn atx_heading_joins_its_lines() {
 }
 
 #[test]
-fn setext_heading_keeps_its_lines_unless_one_is_blank() {
-    let converter = HtmlToMarkdown::builder()
-        .options(Options {
-            heading_style: HeadingStyle::Setex,
-            ..Default::default()
-        })
-        .build();
-    assert_eq!(
-        "a  \nb\n=====",
-        converter.convert("<h1>a<br>b</h1>").unwrap()
-    );
-    assert_eq!("# a b", converter.convert("<h1>a<br><br>b</h1>").unwrap());
+fn setext_heading_keeps_its_lines() {
+    for (br_style, html, expected) in [
+        (BrStyle::TwoSpaces, "<h1>a<br>b</h1>", "a  \nb\n====="),
+        // A line of two spaces is blank, and would end the heading.
+        (
+            BrStyle::TwoSpaces,
+            "<h1>a<br><br>b</h1>",
+            "a  \n\\\nb\n=======",
+        ),
+        (
+            BrStyle::TwoSpaces,
+            "<h2>a<br> <br><br>b</h2>",
+            "a  \n\\\n\\\nb\n---------",
+        ),
+        (
+            BrStyle::Backslash,
+            "<h1>a<br><br>b</h1>",
+            "a\\\n\\\nb\n======",
+        ),
+        // The blank lines around a block still end it.
+        (BrStyle::TwoSpaces, "<h1>a<hr>b</h1>", "# a\n\n* * *\n\nb"),
+    ] {
+        let converter = HtmlToMarkdown::builder()
+            .options(Options {
+                heading_style: HeadingStyle::Setex,
+                br_style,
+                ..Default::default()
+            })
+            .build();
+        let markdown = converter.convert(html).unwrap();
+        assert_eq!(expected, markdown, "{html}");
+    }
 }
 
 #[test]
