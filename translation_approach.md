@@ -224,14 +224,20 @@ Approach:
    anywhere else.
 3. Use setext if `HeadingStyle::Setex` is selected, the level is 1 or 2, the
    content is not empty (its underline would be empty too, losing the heading),
-   and the content does not open an HTML block, which would dissolve the heading
-   (see the paragraphs section). Otherwise, use ATX.
+   holds no block (whose blank lines would end the heading), and does not open
+   an HTML block, which would dissolve the heading (see the paragraphs section).
+   Otherwise, use ATX.
 4. Write the chosen encoding with a blank line before and after it:
    * Setext: the content, a newline, then an underline of `=` for level 1 or `-`
      for level 2. The underline has one character per Unicode scalar value of
      the content as written, so escapes and tags count toward it. CommonMark
-     accepts any length, so this is only a convention.
-   * ATX: one `#` per level, then a space and the content if there is any. If
+     accepts any length, so this is only a convention. In
+     `TranslationMode::Pure`, a `<br>` alone on its line, such as the second of
+     `<br><br>`, is a backslash even with `BrStyle::TwoSpaces`: a line of spaces
+     is blank and would end the heading.
+   * ATX: one `#` per level, then a space and the content if there is any. The
+     heading ends with its line, so a `<br>`, which is a line ending in
+     `TranslationMode::Pure`, becomes a space as it does in a table cell. If
      the content written by step 2 is a run of `#`s, or ends in one which
      follows a space or tab, escape the run's first `#`, so that the run is not
      parsed as an

@@ -1,5 +1,9 @@
 use pretty_assertions::assert_eq;
 
+use htmd::{
+    HtmlToMarkdown,
+    options::{BrStyle, HeadingStyle, Options},
+};
 use pulldown_cmark::Options as CommonMarkOptions;
 
 use crate::common::{convert_pure, render_markdown};
@@ -37,6 +41,68 @@ fn pure_heading_in_an_inline_context() {
         r"# a \#",
         convert_pure("<h1><div><h2> a # </h2></div></h1>").unwrap()
     );
+}
+
+/// An ATX heading ends with its line, so what follows a `<br>` would land in a
+/// paragraph of its own.
+#[test]
+fn atx_heading_joins_its_lines() {
+    for br_style in [BrStyle::TwoSpaces, BrStyle::Backslash] {
+        let converter = HtmlToMarkdown::builder()
+            .options(Options {
+                br_style,
+                ..Default::default()
+            })
+            .build();
+        for (html, expected) in [
+            ("<h1>a<br>b</h1>", "# a b"),
+            ("<h2>a <br> b<br><br>c</h2>", "## a b c"),
+            ("<h3><em>a<br>b</em></h3>", "### *a b*"),
+            // The backslash is text here, whatever the style of the break.
+            (r"<h1>a\<br>b</h1>", r"# a\\ b"),
+            // A block keeps the lines which make it one.
+            ("<h1>a<hr>b</h1>", "# a\n\n* * *\n\nb"),
+            ("<h1><pre><code>a\nb</code></pre></h1>", "# ```\na\nb\n```"),
+            ("<h1><ul><li>a</li><li>b</li></ul></h1>", "# *   a\n*   b"),
+        ] {
+            assert_eq!(expected, converter.convert(html).unwrap(), "{html}");
+        }
+    }
+}
+
+#[test]
+fn setext_heading_keeps_its_lines() {
+    for (br_style, html, expected) in [
+        (BrStyle::TwoSpaces, "<h1>a<br>b</h1>", "a  \nb\n====="),
+        // A line of two spaces is blank, and would end the heading.
+        (
+            BrStyle::TwoSpaces,
+            "<h1>a<br><br>b</h1>",
+            "a  \n\\\nb\n=======",
+        ),
+        (
+            BrStyle::TwoSpaces,
+            "<h2>a<br> <br><br>b</h2>",
+            "a  \n\\\n\\\nb\n---------",
+        ),
+        (
+            BrStyle::Backslash,
+            "<h1>a<br><br>b</h1>",
+            "a\\\n\\\nb\n======",
+        ),
+        // The blank lines around a block still end it.
+        (BrStyle::TwoSpaces, "<h1>a<hr>b</h1>", "# a\n\n* * *\n\nb"),
+    ] {
+        let converter = HtmlToMarkdown::builder()
+            .options(Options {
+                heading_style: HeadingStyle::Setex,
+                br_style,
+                ..Default::default()
+            })
+            .build();
+        let markdown = converter.convert(html).unwrap();
+        assert_eq!(expected, markdown, "{html}");
+    }
 }
 
 #[test]
