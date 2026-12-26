@@ -135,11 +135,10 @@ fn extract_table_content(handlers: &dyn Handlers, table_node: &Node<'_>) -> Extr
                 }
             }
             // A GFM table has one header row, and it comes first. So a second
-            // `<thead>` can only overwrite the header the first one gave, and a
-            // `<thead>` following a body section can only become that header by
-            // moving ahead of it -- a `<tbody>` holding no row included, since
-            // the header it gains would precede a body the Markdown has no
-            // spelling for.
+            // `<thead>`'s rows can only join the body, and a `<thead>` following
+            // a body section can only become that header by moving ahead of it --
+            // a `<tbody>` holding no row included, since the header it gains
+            // would precede a body the Markdown has no spelling for.
             "thead" => {
                 table.all_children_translated &=
                     has_no_attributes(&child) && !has_thead && !has_tbody && table.rows.is_empty();
@@ -188,19 +187,31 @@ fn extract_table_content(handlers: &dyn Handlers, table_node: &Node<'_>) -> Extr
 }
 
 fn extract_thead(handlers: &dyn Handlers, thead_node: &Node<'_>, table: &mut ExtractedTable) {
-    let children_view = thead_node.children();
-    let mut rows = children_view
-        .iter()
-        .filter(|node| get_node_tag_name(node) == Some("tr"));
-    let row_node = rows.next();
-    let has_multiple_rows = rows.next().is_some();
-    // A GFM table has exactly one header row, so a second `<tr>` here has
-    // nowhere to go.
-    table.all_children_translated &= !has_multiple_rows && holds_only(thead_node, "tr");
+    let mut num_rows = 0;
+    for row_node in thead_node.children().iter() {
+        if get_node_tag_name(&row_node) == Some("tr") {
+            extract_header_row(handlers, &row_node, table);
+            num_rows += 1;
+        }
+    }
+    if num_rows == 0 {
+        extract_header_row(handlers, thead_node, table);
+    }
 
-    let row_node = row_node.as_ref().unwrap_or(thead_node);
+    // A GFM table has exactly one header row, so a second `<tr>` here can only
+    // join the body.
+    table.all_children_translated &= num_rows <= 1 && holds_only(thead_node, "tr");
+}
+
+/// Makes `row_node`, a row of a `<thead>`, the header row of `table`, or a body
+/// row where `table` has a header row already.
+fn extract_header_row(handlers: &dyn Handlers, row_node: &Node<'_>, table: &mut ExtractedTable) {
     let row = extract_row_cells(handlers, row_node);
-    set_header_row(row_node, row, table);
+    if table.headers.is_empty() {
+        set_header_row(row_node, row, table);
+    } else if !row.cells.is_empty() {
+        table.rows.push(row.cells);
+    }
 }
 
 /// Makes `row`, the cells of `row_node`, the header row of `table`.

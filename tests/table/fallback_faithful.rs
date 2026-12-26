@@ -63,13 +63,25 @@ fn pure_mode_writes_an_empty_header_row_for_a_headerless_table() {
 }
 
 /// A GFM table has one header row, so only the first `<tr>` of a `<thead>`
-/// reaches the Markdown; the rest would be dropped. Pure mode drops the
-/// second header row.
+/// can be one. Pure mode writes the second header row as a body row.
 #[test]
 fn extra_header_rows_are_written_as_html() {
     assert_html_fallback(
         concat!(
             "<table><thead><tr><th>A</th></tr><tr><th>B</th></tr></thead>",
+            "<tbody><tr><td>c</td></tr></tbody></table>"
+        ),
+        "| A |\n| - |\n| B |\n| c |",
+    );
+}
+
+/// A `<tr>` holding no cell reaches the Markdown as nothing at all. Pure mode
+/// takes the header from the row after it.
+#[test]
+fn a_header_row_after_an_empty_one_is_written_as_html() {
+    assert_html_fallback(
+        concat!(
+            "<table><thead><tr></tr><tr><th>A</th></tr></thead>",
             "<tbody><tr><td>c</td></tr></tbody></table>"
         ),
         "| A |\n| - |\n| c |",
@@ -138,9 +150,8 @@ fn a_second_tbody_is_written_as_html() {
     );
 }
 
-/// A GFM table has one header row, so a second `<thead>` overwrites the
-/// header the first one gave and that header is lost. Pure mode takes the
-/// overwrite.
+/// A GFM table has one header row, so a second `<thead>` cannot give it
+/// another. Pure mode writes the second one's rows as body rows.
 #[test]
 fn a_second_thead_is_written_as_html() {
     assert_html_fallback(
@@ -149,28 +160,34 @@ fn a_second_thead_is_written_as_html() {
             "<thead><tr><th>B</th></tr></thead>",
             "<tbody><tr><td>c</td></tr></tbody></table>"
         ),
-        "| B |\n| - |\n| c |",
+        "| A |\n| - |\n| B |\n| c |",
     );
 }
 
 /// A GFM table's header row comes first, so a `<thead>` following body rows
-/// can only become one by moving ahead of the rows it followed. A `<tbody>`
-/// opening with a `<th>` row supplies the header just as a `<thead>` does,
-/// which leaves the `<thead>` after it the second of two. Pure mode takes
-/// the reordering.
+/// can only become one by moving ahead of the rows it followed. Pure mode
+/// takes the reordering. A `<tbody>` opening with a `<th>` row supplies the
+/// header just as a `<thead>` does, which leaves the `<thead>` after it the
+/// second of two, and pure mode writes it as a body row.
 #[test]
 fn a_thead_after_a_body_row_is_written_as_html() {
-    for html in [
-        concat!(
-            "<table><tbody><tr><td>c</td></tr></tbody>",
-            "<thead><tr><th>B</th></tr></thead></table>"
+    for (html, pure_markdown) in [
+        (
+            concat!(
+                "<table><tbody><tr><td>c</td></tr></tbody>",
+                "<thead><tr><th>B</th></tr></thead></table>"
+            ),
+            "| B |\n| - |\n| c |",
         ),
-        concat!(
-            "<table><tbody><tr><th>A</th></tr><tr><td>c</td></tr></tbody>",
-            "<thead><tr><th>B</th></tr></thead></table>"
+        (
+            concat!(
+                "<table><tbody><tr><th>A</th></tr><tr><td>c</td></tr></tbody>",
+                "<thead><tr><th>B</th></tr></thead></table>"
+            ),
+            "| A |\n| - |\n| c |\n| B |",
         ),
     ] {
-        assert_html_fallback(html, "| B |\n| - |\n| c |");
+        assert_html_fallback(html, pure_markdown);
     }
 }
 
