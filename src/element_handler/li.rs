@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::{
     element_handler::{
         Context, Element, HandlerResult, Handlers,
@@ -28,6 +30,7 @@ pub(super) fn list_item_handler(
         } else {
             "-"
         };
+        let content = replace_leading_thematic_break(&content, marker);
         let spacing = list_marker_spacing(handlers.options().ul_bullet_spacing.into());
         let content = indent_text_except_first_line(&content, marker.len() + spacing.len(), true);
 
@@ -46,5 +49,21 @@ pub(super) fn list_item_handler(
         ol_li()
     } else {
         ul_li()
+    }
+}
+
+/// Writes a leading [thematic break](https://spec.commonmark.org/0.31.2/#thematic-breaks)
+/// with another character than the list marker, as `* * * *` is no list item.
+fn replace_leading_thematic_break<'a>(content: &'a str, marker: &str) -> Cow<'a, str> {
+    let (same, other) = if marker == "*" {
+        ("* * *", "- - -")
+    } else {
+        ("- - -", "* * *")
+    };
+    match content.strip_prefix(same) {
+        Some(rest) if rest.is_empty() || rest.starts_with('\n') => {
+            Cow::Owned(concat_strings!(other, rest))
+        }
+        _ => Cow::Borrowed(content),
     }
 }

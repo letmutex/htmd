@@ -2,7 +2,7 @@ use pretty_assertions::assert_eq;
 
 use htmd::{
     HtmlToMarkdown,
-    options::{BrStyle, HeadingStyle, Options},
+    options::{BrStyle, BulletListMarker, HeadingStyle, HrStyle, Options},
 };
 use pulldown_cmark::Options as CommonMarkOptions;
 
@@ -165,4 +165,53 @@ fn pure_empty_nested_list_item_keeps_trimmed_marker() {
     let markdown = convert_pure("<ul><li><ol><li></li><li>b</li></ol></li></ul>").unwrap();
 
     assert_eq!("*   1.\n    2.  b", markdown);
+}
+
+/// `* * * *` is a thematic break, which ends the list, rather than an item
+/// holding one.
+#[test]
+fn pure_hr_at_the_start_of_a_list_item() {
+    let html = "<ul><li><hr><p>a</p></li><li>b</li></ul>";
+    for (bullet_list_marker, hr_style, expected) in [
+        (
+            BulletListMarker::Asterisk,
+            HrStyle::Asterisks,
+            "*   - - -\n\n    a\n\n*   b",
+        ),
+        (
+            BulletListMarker::Dash,
+            HrStyle::Dashes,
+            "-   * * *\n\n    a\n\n-   b",
+        ),
+        (
+            BulletListMarker::Dash,
+            HrStyle::Asterisks,
+            "-   * * *\n\n    a\n\n-   b",
+        ),
+        (
+            BulletListMarker::Asterisk,
+            HrStyle::Underscores,
+            "*   _ _ _\n\n    a\n\n*   b",
+        ),
+    ] {
+        let markdown = HtmlToMarkdown::builder()
+            .options(Options {
+                bullet_list_marker,
+                hr_style,
+                ..Default::default()
+            })
+            .build()
+            .convert(html)
+            .unwrap();
+        assert_eq!(expected, markdown);
+        assert_eq!(
+            "<ul>\n<li>\n<hr />\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+            render_markdown(&markdown, CommonMarkOptions::empty())
+        );
+    }
+
+    assert_eq!(
+        "*   *   - - -",
+        convert_pure("<ul><li><ul><li><hr></li></ul></li></ul>").unwrap()
+    );
 }
