@@ -67,6 +67,39 @@ fn row_headers_keep_their_column() {
     );
 }
 
+#[test]
+fn a_second_header_row_is_the_first_body_row() {
+    let markdown = htmd::convert(
+        r#"
+        <table>
+            <thead>
+                <tr><th></th><th colspan="2">Error rate</th></tr>
+                <tr><th>Model</th><th>Dev</th><th>Test</th></tr>
+            </thead>
+            <tbody>
+                <tr><th>Small</th><td>9.1</td><td>9.8</td></tr>
+                <tr><th>Large</th><td>6.4</td><td>7.0</td></tr>
+            </tbody>
+        </table>
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        indoc!(
+            r#"
+            |       | Error rate |      |
+            | ----- | ---------- | ---- |
+            | Model | Dev        | Test |
+            | Small | 9.1        | 9.8  |
+            | Large | 6.4        | 7.0  |
+            "#
+        )
+        .trim(),
+        markdown
+    );
+}
+
 /// A `<th>` next to a `<td>` with content is the header of its row, so the row
 /// is not the table's header row, even when it comes first.
 #[test]
