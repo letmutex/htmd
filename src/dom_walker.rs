@@ -288,7 +288,21 @@ fn walk_children_generic<N: DomNode>(
     let mut markdown_translated = true;
 
     node.with_children_cursor(|mut cursor| {
-        while let Some(curr) = cursor.next() {
+        let mut nested_list_end: Option<usize> = None;
+        loop {
+            // Wait for actual output: empty elements need no separator, and a
+            // nonblank line would continue the last nested item's paragraph.
+            if let Some(end) = nested_list_end
+                && let Some(first) = output[end..].trim_start_matches([' ', '\t']).chars().next()
+            {
+                if first != '\n' {
+                    output.insert(end, '\n');
+                }
+                nested_list_end = None;
+            }
+            let Some(curr) = cursor.next() else {
+                break;
+            };
             let Some(child_depth) = depth.descend(curr.node_type()) else {
                 continue;
             };
@@ -389,6 +403,14 @@ fn walk_children_generic<N: DomNode>(
             );
 
             if output.len() > output_len {
+                if tag == Some("li")
+                    && !context.literal
+                    && matches!(curr.tag_name(), Some("ul" | "ol"))
+                    && output.ends_with('\n')
+                    && !output.ends_with("\n\n")
+                {
+                    nested_list_end = Some(output.len());
+                }
                 // Something was appended, update the flag. Output ending a line
                 // (`<br>`) leaves the next text at a line start, so its leading
                 // spaces must go before a marker such as `1.` or `#` is looked for.
