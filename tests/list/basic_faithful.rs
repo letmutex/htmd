@@ -1,6 +1,6 @@
 use htmd::options::Options;
 
-use crate::common::{convert_faithful, convert_faithful_options};
+use crate::common::{convert_faithful, convert_faithful_options, round_trip};
 
 #[test]
 fn unordered_lists() {
@@ -149,4 +149,23 @@ fn ordered_list_alignment_yields_to_the_spacing_limit() {
     let mut lines = md.lines();
     assert_eq!("1.    Item", lines.next().unwrap());
     assert_eq!("1000.  Item", lines.last().unwrap());
+}
+
+#[test]
+fn nested_list_keeps_the_content_around_it_apart() {
+    for html in [
+        r#"<ul><li><p>a</p><ol start="4"><li>b</li></ol></li></ul>"#,
+        "<ul><li><p>a</p><ul><li>b</li></ul><p>c</p></li></ul>",
+    ] {
+        let without_paragraphs = html.replace("<p>", "").replace("</p>", "");
+        assert_eq!(html, round_trip(&without_paragraphs).replace('\n', ""));
+    }
+    assert_eq!(
+        "<ul><li><p>a</p><ul><li>b</li></ul><p>c</p></li></ul>",
+        round_trip("<ul><li>a<ul><li>b</li></ul><ol></ol>c</li></ul>").replace('\n', "")
+    );
+    assert_eq!(
+        "*   a\n    *   b\n\n    <br>c",
+        convert_faithful("<ul><li>a<ul><li>b</li></ul><br>c</li></ul>").unwrap()
+    );
 }

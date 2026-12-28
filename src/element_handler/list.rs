@@ -8,7 +8,10 @@ use crate::{
     options::{Options, TranslationMode},
     util::{
         node::get_node_tag_name,
-        text::{append_block, concat_strings, frame_as_block, indent_text_except_first_line},
+        text::{
+            TrimDocumentWhitespace, append_block, concat_strings, frame_as_block,
+            indent_text_except_first_line,
+        },
     },
 };
 
@@ -62,10 +65,23 @@ pub(super) fn list_handler(handlers: &dyn Handlers, element: &Element) -> Option
     }
 
     if is_parent_li {
-        Some(concat_strings!("\n", trimmed, "\n").into())
+        let before = if can_interrupt_paragraph(trimmed) {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        Some(concat_strings!(before, trimmed, "\n").into())
     } else {
         Some(frame_as_block(trimmed).into())
     }
+}
+
+/// Whether a list may directly follow a [paragraph](https://spec.commonmark.org/0.31.2/#list-items).
+fn can_interrupt_paragraph(list: &str) -> bool {
+    let first_line = list.lines().next().unwrap_or_default();
+    first_line.split_once(' ').is_some_and(|(marker, content)| {
+        matches!(marker, "*" | "-" | "1.") && !content.trim_document_whitespace().is_empty()
+    })
 }
 
 struct ListChildContent {
