@@ -150,7 +150,7 @@ fn pure_marker_behind_the_leading_space_of_a_span_stays_text() {
         ("- Close", r" \- Close"),
         ("> Quote", r" \> Quote"),
     ] {
-        let markdown = convert_pure(&format!("<p><span> {text}</span></p>")).unwrap();
+        let markdown = convert_pure(format!("<p><span> {text}</span></p>")).unwrap();
 
         assert_eq!(expected, markdown);
         assert_eq!(
