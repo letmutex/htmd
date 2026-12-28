@@ -141,7 +141,6 @@ fn an_empty_corner_cell_leaves_the_first_row_the_header_row() {
     }
 }
 
-/// `BrStyle::Backslash` leaves a backslash of the `<br>`, which is not data.
 #[test]
 fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
     let markdown = HtmlToMarkdown::builder()
@@ -153,7 +152,38 @@ fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
         .convert("<table><tr><td><br></td><th>A</th></tr><tr><th>b</th><td>1</td></tr></table>")
         .unwrap();
 
-    assert_eq!("| \\ | A |\n| - | - |\n| b | 1 |", markdown);
+    assert_eq!("|   | A |\n| - | - |\n| b | 1 |", markdown);
+}
+
+#[test]
+fn a_line_break_in_a_cell_becomes_a_space() {
+    for br_style in [BrStyle::TwoSpaces, BrStyle::Backslash] {
+        let converter = HtmlToMarkdown::builder()
+            .options(Options {
+                br_style,
+                pad_table_cells: false,
+                ..Default::default()
+            })
+            .build();
+        let markdown = converter
+            .convert(r"<table><tr><th>H</th></tr><tr><td>a<br>b</td></tr></table>")
+            .unwrap();
+        let row = markdown.lines().last().unwrap();
+        assert_eq!(
+            vec!["|", "a", "b", "|"],
+            row.split_whitespace().collect::<Vec<_>>()
+        );
+
+        // A backslash of the text itself stays.
+        let markdown = converter
+            .convert(r"<table><tr><th>H</th></tr><tr><td>C:\<br>b</td></tr></table>")
+            .unwrap();
+        let row = markdown.lines().last().unwrap();
+        assert_eq!(
+            vec!["|", r"C:\\", "b", "|"],
+            row.split_whitespace().collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
