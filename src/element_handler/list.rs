@@ -5,6 +5,7 @@ use crate::{
             list_marker_spacing, serialize_element_result, serialize_if_extra_attrs_or_inline,
         },
     },
+    node::Node,
     options::{Options, TranslationMode},
     util::{
         node::get_node_tag_name,
@@ -70,7 +71,13 @@ pub(super) fn list_handler(handlers: &dyn Handlers, element: &Element) -> Option
         } else {
             "\n\n"
         };
-        Some(concat_strings!(before, trimmed, "\n").into())
+        let after = if might_have_following_content(element.node) {
+            // Without a blank line, following text can continue the last nested item's paragraph.
+            "\n\n"
+        } else {
+            "\n"
+        };
+        Some(concat_strings!(before, trimmed, after).into())
     } else {
         Some(frame_as_block(trimmed).into())
     }
@@ -82,6 +89,21 @@ fn can_interrupt_paragraph(list: &str) -> bool {
     first_line.split_once(' ').is_some_and(|(marker, content)| {
         matches!(marker, "*" | "-" | "1.") && !content.trim_document_whitespace().is_empty()
     })
+}
+
+fn might_have_following_content(node: &Node<'_>) -> bool {
+    let mut sibling = node.next_sibling();
+    while let Some(next) = sibling {
+        if next.tag_name().is_some()
+            || next
+                .text()
+                .is_some_and(|text| !text.trim_ascii_start().is_empty())
+        {
+            return true;
+        }
+        sibling = next.next_sibling();
+    }
+    false
 }
 
 struct ListChildContent {
