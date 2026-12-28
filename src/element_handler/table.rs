@@ -45,7 +45,13 @@ pub(crate) fn table_handler(handlers: &dyn Handlers, element: &Element) -> Optio
     }
 
     if rows.is_empty() && headers.is_empty() {
-        let content = handlers.walk_children_content(element.node, element.context);
+        // Even an empty caption contributes a blank line. Check before trimming
+        // so nested captions are never converted twice.
+        let content = if captions.is_empty() {
+            handlers.walk_children_content(element.node, element.context)
+        } else {
+            captions
+        };
         let content = content.trim_matches('\n');
         if content.is_empty() {
             return None;
