@@ -177,11 +177,18 @@ fn walk_text(
     // reads it rather than the marker behind it. That is right mid-line, which
     // is what a clear flag usually means; `walk_children_generic` sets the flag
     // after output which ends a line, such as `<br>` outside faithful mode.
+    // Text beginning an inline element is the exception: the element may begin
+    // the line, and a marker may be indented, so the space is set aside.
     let text = compress_whitespace(text);
-    let text = if trim_leading_spaces {
-        text.trim_start_matches(' ')
-    } else {
-        text.as_ref()
+    let begins_output = output.bytes().all(|b| b == b' ');
+    let text = match text.strip_prefix(' ') {
+        Some(rest) if trim_leading_spaces || begins_output => {
+            if !trim_leading_spaces && output.is_empty() {
+                output.push(' ');
+            }
+            rest
+        }
+        _ => text.as_ref(),
     };
     let text = escape_if_needed(Cow::Borrowed(text));
     let text = if !trim_leading_spaces && output.ends_with(' ') && text.starts_with(' ') {
