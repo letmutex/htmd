@@ -40,6 +40,57 @@ fn test_hacker_news_layout_table_does_not_turn_into_giant_padded_rows() {
 }
 
 #[test]
+fn nested_captions_are_converted_once_per_table() {
+    use htmd::{Element, HtmlToMarkdown, element_handler::Handlers};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let depth = 6;
+    let prefix = "<table><caption><math><th></th></math>".repeat(depth);
+    for text in ["", "visible"] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let converter = HtmlToMarkdown::builder()
+            .add_handler(
+                vec!["caption"],
+                move |handlers: &dyn Handlers, element: &Element| {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    handlers.fallback(element)
+                },
+            )
+            .build();
+
+        assert_eq!(text, converter.convert(format!("{prefix}{text}")).unwrap());
+        assert_eq!(depth, calls.load(Ordering::Relaxed));
+    }
+}
+
+#[test]
+fn caption_with_an_empty_thead_registers_one_link_reference() {
+    use htmd::{
+        HtmlToMarkdown,
+        options::{LinkStyle, Options},
+    };
+
+    let converter = HtmlToMarkdown::builder()
+        .options(Options {
+            link_style: LinkStyle::Referenced,
+            ..Default::default()
+        })
+        .build();
+    let html = "<table><caption><a href='/c'>cap</a></caption><thead></thead></table>";
+    assert_eq!("[cap][1]\n\n[1]: /c", converter.convert(html).unwrap());
+}
+
+#[test]
+fn rowless_table_without_captions_keeps_other_content() {
+    let html = "<table><thead></thead><script>data</script></table>";
+    assert_eq!("data", htmd::convert(html).unwrap());
+}
+
+#[test]
 fn test_headerless_table() {
     let html = r#"
     <table>
