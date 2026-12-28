@@ -62,7 +62,7 @@ fn nested_captions_are_converted_once_per_table() {
             )
             .build();
 
-        assert_eq!(text, converter.convert(&format!("{prefix}{text}")).unwrap());
+        assert_eq!(text, converter.convert(format!("{prefix}{text}")).unwrap());
         assert_eq!(depth, calls.load(Ordering::Relaxed));
     }
 }
