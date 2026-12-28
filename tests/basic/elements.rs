@@ -140,6 +140,26 @@ fn pure_marker_after_br_stays_text() {
     );
 }
 
+/// The space opening a `<span>` may end up opening the line, and a marker may be
+/// [indented](https://spec.commonmark.org/0.31.2/#atx-headings).
+#[test]
+fn pure_marker_behind_the_leading_space_of_a_span_stays_text() {
+    for (text, expected) in [
+        ("# Notes", r" \# Notes"),
+        ("1. Open", r" 1\. Open"),
+        ("- Close", r" \- Close"),
+        ("> Quote", r" \> Quote"),
+    ] {
+        let markdown = convert_pure(&format!("<p><span> {text}</span></p>")).unwrap();
+
+        assert_eq!(expected, markdown);
+        assert_eq!(
+            format!("<p>{}</p>\n", text.replace('>', "&gt;")),
+            render_markdown(&markdown, CommonMarkOptions::empty())
+        );
+    }
+}
+
 /// Indenting a nested block trimmed the trailing spaces of every line, which
 /// turned the two-space hard break written for a `<br>` into a soft break.
 #[test]
