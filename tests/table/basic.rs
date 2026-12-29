@@ -157,32 +157,26 @@ fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
 
 #[test]
 fn a_line_break_in_a_cell_becomes_a_space() {
-    for br_style in [BrStyle::TwoSpaces, BrStyle::Backslash] {
-        let converter = HtmlToMarkdown::builder()
+    for (br_style, expected) in [
+        (
+            BrStyle::TwoSpaces,
+            "| H |\n| - |\n| a   b |\n| C:\\\\   b |",
+        ),
+        (BrStyle::Backslash, "| H |\n| - |\n| a b |\n| C:\\\\ b |"),
+    ] {
+        let markdown = HtmlToMarkdown::builder()
             .options(Options {
                 br_style,
                 pad_table_cells: false,
                 ..Default::default()
             })
-            .build();
-        let markdown = converter
-            .convert(r"<table><tr><th>H</th></tr><tr><td>a<br>b</td></tr></table>")
+            .build()
+            .convert(
+                r"<table><tr><th>H</th></tr><tr><td>a<br>b</td></tr><tr><td>C:\<br>b</td></tr></table>",
+            )
             .unwrap();
-        let row = markdown.lines().last().unwrap();
-        assert_eq!(
-            vec!["|", "a", "b", "|"],
-            row.split_whitespace().collect::<Vec<_>>()
-        );
 
-        // A backslash of the text itself stays.
-        let markdown = converter
-            .convert(r"<table><tr><th>H</th></tr><tr><td>C:\<br>b</td></tr></table>")
-            .unwrap();
-        let row = markdown.lines().last().unwrap();
-        assert_eq!(
-            vec!["|", r"C:\\", "b", "|"],
-            row.split_whitespace().collect::<Vec<_>>()
-        );
+        assert_eq!(expected, markdown);
     }
 }
 
