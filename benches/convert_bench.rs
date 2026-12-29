@@ -56,4 +56,14 @@ criterion_group!(
         .sample_size(50);
     targets = benchmark_synthetic
 );
-criterion_main!(benches, synthetic_benches);
+
+fn run_synthetic_benches() {
+    std::thread::Builder::new()
+        .stack_size(4 * 1024 * 1024)
+        .spawn(synthetic_benches)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+criterion_main!(benches, run_synthetic_benches);

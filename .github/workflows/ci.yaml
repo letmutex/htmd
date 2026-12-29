@@ -40,6 +40,12 @@ jobs:
 
       - name: Test
         run: |
-          cargo test --verbose
-          cargo test --verbose --all-features
-          cargo test --verbose --no-default-features --features rcdom
+          cargo test --verbose --all-targets
+          cargo test --verbose --all-targets --all-features
+          cargo test --verbose --all-targets --no-default-features --features rcdom
+
+      - name: Doctests
+        run: |
+          cargo test --verbose --doc
+          cargo test --verbose --doc --all-features
+          cargo test --verbose --doc --no-default-features --features rcdom
