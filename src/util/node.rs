@@ -21,9 +21,17 @@ pub(crate) fn is_pre_element(tag: &str) -> bool {
 }
 
 pub(crate) fn is_inside_pre(node: &Node<'_>) -> bool {
+    has_ancestor(node, is_pre_element)
+}
+
+pub(crate) fn is_inside_code(node: &Node<'_>) -> bool {
+    has_ancestor(node, |tag| tag == "code")
+}
+
+fn has_ancestor(node: &Node<'_>, matches_tag: fn(&str) -> bool) -> bool {
     let mut current = node.parent();
     while let Some(parent) = current {
-        if get_node_tag_name(&parent).is_some_and(is_pre_element) {
+        if get_node_tag_name(&parent).is_some_and(matches_tag) {
             return true;
         }
         current = parent.parent();
