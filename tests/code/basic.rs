@@ -223,6 +223,10 @@ fn text_around_a_code_block_in_one_pre_is_on_separate_lines() {
         "where\n    \n\n```\nls\n```\n\nafter",
         htmd::convert("<pre>where\n    <code>ls</code></pre><p>after</p>").unwrap()
     );
+    assert_eq!(
+        "where\n    \n\n```\nls\n```\n\nafter",
+        htmd::convert("<pre>where\n  <!-- c -->  <code>ls</code></pre><p>after</p>").unwrap()
+    );
     let backslash = HtmlToMarkdown::builder()
         .options(Options {
             br_style: BrStyle::Backslash,

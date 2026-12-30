@@ -195,7 +195,7 @@ fn separate_code_block(code_block: String, code: &Node<'_>, options: &Options) -
     let next_is_code = next.as_ref().and_then(get_node_tag_name) == Some("code");
     let br_shares_line = options.br_style == BrStyle::Backslash;
     let previous = first.prev_sibling();
-    let before = previous.as_ref().is_some_and(ends_with_code_indent)
+    let before = ends_with_code_indent(previous.clone())
         || shares_line(previous, br_shares_line, Node::prev_sibling, |text| {
             text.rsplit('\n').next()
         });
@@ -207,13 +207,31 @@ fn separate_code_block(code_block: String, code: &Node<'_>, options: &Options) -
     concat_strings!(blank_line(before), code_block, blank_line(after))
 }
 
-/// Whether `node` is text which would indent an opening fence so far that it is
+/// Whether the text up to `sibling` would indent an opening fence so far that it is
 /// [indented code](https://spec.commonmark.org/0.31.2/#indented-code-blocks) instead.
-fn ends_with_code_indent(node: &Node<'_>) -> bool {
-    node.text().is_some_and(|text| {
-        let line = text.rsplit('\n').next().unwrap_or_default();
-        line.contains('\t') || line.len() >= 4
-    })
+/// A comment can split that text. Anything but whitespace is left to [`shares_line`].
+fn ends_with_code_indent(mut sibling: Option<Node<'_>>) -> bool {
+    let mut width = 0;
+    while let Some(node) = sibling {
+        if node.tag_name().is_some() {
+            return false;
+        }
+        if let Some(text) = node.text() {
+            let line = text.rsplit('\n').next().unwrap_or_default();
+            if !line.trim_document_whitespace().is_empty() {
+                return false;
+            }
+            width += line.len();
+            if line.contains('\t') || width >= 4 {
+                return true;
+            }
+            if line.len() < text.len() {
+                return false;
+            }
+        }
+        sibling = node.prev_sibling();
+    }
+    false
 }
 
 /// Whether `sibling`, or one behind it in the direction of `advance`, writes to
