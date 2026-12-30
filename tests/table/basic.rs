@@ -141,7 +141,6 @@ fn an_empty_corner_cell_leaves_the_first_row_the_header_row() {
     }
 }
 
-/// `BrStyle::Backslash` leaves a backslash of the `<br>`, which is not data.
 #[test]
 fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
     let markdown = HtmlToMarkdown::builder()
@@ -153,7 +152,32 @@ fn a_line_break_with_a_backslash_leaves_the_corner_cell_empty() {
         .convert("<table><tr><td><br></td><th>A</th></tr><tr><th>b</th><td>1</td></tr></table>")
         .unwrap();
 
-    assert_eq!("| \\ | A |\n| - | - |\n| b | 1 |", markdown);
+    assert_eq!("|   | A |\n| - | - |\n| b | 1 |", markdown);
+}
+
+#[test]
+fn a_line_break_in_a_cell_becomes_a_space() {
+    for (br_style, expected) in [
+        (
+            BrStyle::TwoSpaces,
+            "| H |\n| - |\n| a   b |\n| C:\\\\   b |",
+        ),
+        (BrStyle::Backslash, "| H |\n| - |\n| a b |\n| C:\\\\ b |"),
+    ] {
+        let markdown = HtmlToMarkdown::builder()
+            .options(Options {
+                br_style,
+                pad_table_cells: false,
+                ..Default::default()
+            })
+            .build()
+            .convert(
+                r"<table><tr><th>H</th></tr><tr><td>a<br>b</td></tr><tr><td>C:\<br>b</td></tr></table>",
+            )
+            .unwrap();
+
+        assert_eq!(expected, markdown);
+    }
 }
 
 #[test]

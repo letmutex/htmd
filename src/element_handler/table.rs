@@ -2,7 +2,7 @@ use crate::element_handler::element_util::serialize_element_result;
 use crate::element_handler::element_util::serialize_if_extra_attrs_or_inline;
 use crate::element_handler::{Context, Element, HandlerResult, Handlers};
 use crate::node::Node;
-use crate::options::TranslationMode;
+use crate::options::{BrStyle, TranslationMode};
 use crate::util::{
     node::get_node_tag_name,
     text::{TrimDocumentWhitespace, frame_as_block},
@@ -391,7 +391,7 @@ fn extract_row_cells(handlers: &dyn Handlers, row_node: &Node<'_>) -> ExtractedR
             if !res.markdown_translated || holds_a_comment_with_a_pipe(&cell_node) {
                 row.all_cells_translated = false;
             }
-            let cell_content = normalize_cell_content(res.content);
+            let cell_content = normalize_cell_content(res.content, handlers.options().br_style);
             if tag == Some("th") {
                 row.has_header = true;
             } else if !cell_content
@@ -417,18 +417,24 @@ fn trim_document_whitespace_in_place(text: &mut String) {
     }
 }
 
-/// Normalize cell content for Markdown table representation
-fn normalize_cell_content(mut content: String) -> String {
+/// Normalize cell content for Markdown table representation, with a space for
+/// each `<br>`.
+fn normalize_cell_content(mut content: String, br_style: BrStyle) -> String {
     if !content.contains(['\n', '\r', '|']) {
         trim_document_whitespace_in_place(&mut content);
         return content;
     }
 
-    let trimmed = content.trim_document_whitespace();
-    let mut out = String::with_capacity(trimmed.len());
-    for ch in trimmed.chars() {
+    let content = content.trim_start_document_whitespace();
+    let mut out = String::with_capacity(content.len());
+    for ch in content.chars() {
         match ch {
-            '\n' => out.push(' '),
+            '\n' => {
+                if br_style == BrStyle::Backslash && ends_with_unescaped_backslash(&out) {
+                    out.pop();
+                }
+                out.push(' ');
+            }
             '\r' => {}
             '|' => out.push_str("\\|"),
             _ => out.push(ch),
@@ -436,6 +442,11 @@ fn normalize_cell_content(mut content: String) -> String {
     }
     trim_document_whitespace_in_place(&mut out);
     out
+}
+
+fn ends_with_unescaped_backslash(text: &str) -> bool {
+    let backslashes = text.len() - text.trim_end_matches('\\').len();
+    backslashes % 2 == 1
 }
 
 fn push_row_padded(out: &mut String, row: &[String], num_columns: usize, col_widths: &[usize]) {
