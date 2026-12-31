@@ -1,7 +1,7 @@
 use htmd::{
     HtmlToMarkdown,
     element_handler::{Element, Handlers},
-    options::{CodeBlockFence, Options},
+    options::{BrStyle, CodeBlockFence, Options},
 };
 #[cfg(feature = "rcdom")]
 use markup5ever_rcdom::{Node as RcDomNode, NodeData};
@@ -175,4 +175,66 @@ fn span_fallback_in_pre_preserves_newlines() {
         "```\nsudo apt update\nsudo apt install curl\n```",
         converter.convert(html).unwrap()
     );
+}
+
+/// The lines of a Docusaurus code block, each a `<div>` ending in a `<br>`.
+#[test]
+fn code_block_with_a_div_and_a_br_per_line() {
+    let html = r#"<pre class="prism-code language-json"><code><div class="token-line"><span class="token plain">{</span><br></div><div class="token-line"><span class="token plain">  "a": 1,</span><br></div><div class="token-line"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line"><span class="token plain">  "b": 2</span><br></div><div class="token-line"><span class="token plain">}</span><br></div></code></pre>"#;
+    let expected = "```json\n{\n  \"a\": 1,\n\n  \"b\": 2\n}\n```";
+    assert_eq!(expected, htmd::convert(html).unwrap());
+
+    let backslash = HtmlToMarkdown::builder()
+        .options(Options {
+            br_style: BrStyle::Backslash,
+            ..Default::default()
+        })
+        .build();
+    assert_eq!(expected, backslash.convert(html).unwrap());
+}
+
+/// The lines of a Starlight code block, each a `<div>` in a `<div>`.
+#[test]
+fn code_block_with_nested_divs_per_line() {
+    let html = "<pre><code>\
+        <div class=\"ec-line\"><div class=\"code\"><span>fn main() {</span></div></div>\
+        <div class=\"ec-line\"><div class=\"code\">\n</div></div>\
+        <div class=\"ec-line\"><div class=\"code\"><span class=\"indent\">    </span><span>run();</span></div></div>\
+        <div class=\"ec-line\"><div class=\"code\"><span>}</span></div></div>\
+        </code></pre>";
+    assert_eq!(
+        "```\nfn main() {\n\n    run();\n}\n```",
+        htmd::convert(html).unwrap()
+    );
+}
+
+#[test]
+fn br_and_div_in_code_are_line_breaks() {
+    assert_eq!(
+        "```\na\n\nb\n```",
+        htmd::convert("<pre><code>a<br><br>b</code></pre>").unwrap()
+    );
+    assert_eq!(
+        "```\na\n\nb\nc\n```",
+        htmd::convert("<pre><code>a<div><br></div><div>b</div>c</code></pre>").unwrap()
+    );
+    assert_eq!(
+        "```\na\nb\n```",
+        htmd::convert("<pre><code><div></div>a<div></div><div>b</div></code></pre>").unwrap()
+    );
+    assert_eq!(
+        "`a b`",
+        htmd::convert("<p><code>a<br>b</code></p>").unwrap()
+    );
+    assert_eq!(
+        "`a b`",
+        htmd::convert("<code><div>a</div><div>b</div></code>").unwrap()
+    );
+}
+
+/// A `<pre>` without `<code>` is no code block, so its breaks need their markers.
+#[test]
+fn br_and_div_in_a_bare_pre_are_unchanged() {
+    assert_eq!("a  \nb", htmd::convert("<pre>a<br>b</pre>").unwrap());
+    assert_eq!("a\n\nb", htmd::convert("<pre>a<div>b</div></pre>").unwrap());
 }

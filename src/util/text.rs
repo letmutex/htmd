@@ -159,6 +159,13 @@ pub(crate) fn frame_as_block_owned(mut content: String) -> String {
     frame_as_block(&content)
 }
 
+/// Ends the last line of `output`, unless it is empty or already ended.
+pub(crate) fn end_line(output: &mut String) {
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+}
+
 pub(crate) fn compress_whitespace(input: &str) -> Cow<'_, str> {
     if input.is_empty() {
         return Cow::Borrowed(input);
