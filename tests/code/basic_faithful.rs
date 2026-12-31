@@ -68,3 +68,11 @@ fn faithful_mode_code_block2() {
         indoc!(r#"<pre><code class="language-ruby"><i>Test</i></code></pre>"#)
     );
 }
+
+#[test]
+fn inline_code_keeps_the_space_around_it() {
+    assert_eq!(
+        "run `npm` install",
+        convert_faithful("<p>run <code>npm </code>install</p>").unwrap()
+    );
+}

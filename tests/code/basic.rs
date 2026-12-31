@@ -83,6 +83,19 @@ fn preformatted_inline_code_preserves_boundary_spaces() {
     assert_eq!("`  foo  `", markdown);
 }
 
+#[test]
+fn inline_code_keeps_the_space_around_it() {
+    assert_eq!(
+        "run `npm` install",
+        htmd::convert("<p>run <code>npm </code>install</p>").unwrap()
+    );
+    assert_eq!(
+        "a `b` c",
+        htmd::convert("<p>a<code> b </code>c</p>").unwrap()
+    );
+    assert_eq!("x y", htmd::convert("<p>x<code> </code>y</p>").unwrap());
+}
+
 /// Pure mode has no HTML fallback for a code span holding a line ending, which
 /// `translation_approach::inline_faithful::code_span_holding_a_line_ending` covers for
 /// faithful mode. CommonMark reads such a line ending as a space, so writing
