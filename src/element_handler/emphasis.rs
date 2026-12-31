@@ -7,6 +7,7 @@ use crate::{
     },
     options::TranslationMode,
     util::{
+        node::is_inside_code,
         text::{StripWhitespace, concat_strings},
         unicode::is_unicode_punctuation,
     },
@@ -27,6 +28,13 @@ pub(super) fn emphasis_handler(
             ..element.context
         },
     );
+    // Code spans and code blocks hold literal text, so markers would show there.
+    if handlers.options().translation_mode == TranslationMode::Pure
+        && element.context.literal
+        && is_inside_code(element.node)
+    {
+        return Some(content.into());
+    }
     // Note: this is whitespace, NOT document whitespace, per the
     // [Commonmark spec](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
     let (content, leading_whitespace) = content.strip_leading_whitespace();

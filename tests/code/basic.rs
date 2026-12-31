@@ -189,3 +189,32 @@ fn span_fallback_in_pre_preserves_newlines() {
         converter.convert(html).unwrap()
     );
 }
+
+#[test]
+fn code_span_omits_emphasis_markers() {
+    assert_eq!(
+        "`git clone url`",
+        htmd::convert("<p><code>git clone <em>url</em></code></p>").unwrap()
+    );
+    assert_eq!(
+        "`abcd`",
+        htmd::convert(
+            "<code><span><b><i>a</i></b><strong>b</strong><b>c</b><em>d</em></span></code>"
+        )
+        .unwrap()
+    );
+    assert_eq!("**`a`**", htmd::convert("<b><code>a</code></b>").unwrap());
+    assert_eq!("a **b**", htmd::convert("<pre>a <b>b</b></pre>").unwrap());
+}
+
+#[test]
+fn code_block_omits_emphasis_markers_and_preserves_whitespace() {
+    assert_eq!(
+        "```\nlet x = 1;\n```",
+        htmd::convert("<pre><code>let <b>x</b> = 1;</code></pre>").unwrap()
+    );
+    assert_eq!(
+        "```\n  x  y  \n```",
+        htmd::convert("<pre><code><strong>  x </strong><b> y  </b></code></pre>").unwrap()
+    );
+}
