@@ -255,6 +255,9 @@ spans or code blocks. Adjacent code spans cannot be encoded; for example,
 ``` `a``b` ``` produces a single code span holding `a``b`. The last row shows
 the required serialization in this case.
 
+Whitespace at either end of a code span moves outside of it, as for emphasis,
+so that it still separates the code from the text beside it.
+
 | Description                  | HTML in                                     | Faithful expected                           |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------- |
 | `<br>`s in a code span       | `a<code>x<br><br>...<br>y</code>b`          | `a<code>x<br><br>...<br>y</code>b`          |

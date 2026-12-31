@@ -255,9 +255,18 @@ fn handle_inline_code(handlers: &dyn Handlers, element: &Element) -> Option<Hand
         && content.starts_with(' ')
         && content.ends_with(' ')
         && !content.trim_matches(' ').is_empty();
+    // Whitespace at either end of the code separates it from the text beside
+    // it, so it moves outside the span, as it does for emphasis.
+    let (mut leading_space, mut trailing_space) = ("", "");
     let content = if handlers.options().preformatted_code {
         handle_preformatted_code(&content)
     } else {
+        if content.trim_start_document_whitespace().len() < content.len() {
+            leading_space = " ";
+        }
+        if content.trim_end_document_whitespace().len() < content.len() {
+            trailing_space = " ";
+        }
         content.trim_document_whitespace().to_string()
     };
     // A code span's content is literal text, so a line ending written in one
@@ -275,8 +284,9 @@ fn handle_inline_code(handlers: &dyn Handlers, element: &Element) -> Option<Hand
     );
     // Pure mode has no fallback, and drops the span rather than write the bare
     // backticks CommonMark reads as literal text.
+    // Whatever space it held still separates the text around it.
     if content.is_empty() {
-        return None;
+        return (!leading_space.is_empty()).then(|| leading_space.into());
     }
     // Only pure mode reaches a line ending here, the fallback above having
     // taken faithful mode's. CommonMark reads a line ending in a code span as a
@@ -291,11 +301,19 @@ fn handle_inline_code(handlers: &dyn Handlers, element: &Element) -> Option<Hand
     let delimiter = get_inline_code_delimiter(&content);
     let needs_padding =
         content.starts_with('`') || content.ends_with('`') || preserve_boundary_spaces;
-    if needs_padding {
-        Some(concat_strings!(delimiter, " ", content, " ", delimiter).into())
-    } else {
-        Some(concat_strings!(delimiter, content, delimiter).into())
-    }
+    let padding = if needs_padding { " " } else { "" };
+    Some(
+        concat_strings!(
+            leading_space,
+            delimiter,
+            padding,
+            content,
+            padding,
+            delimiter,
+            trailing_space
+        )
+        .into(),
+    )
 }
 
 fn get_inline_code_delimiter(content: &str) -> String {
