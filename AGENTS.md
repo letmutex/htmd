@@ -78,6 +78,7 @@ Code styles
 
 - Avoid re-exporting when possible.
 - Avoid cross-referenced element handlers, keep handlers independent.
+- Don't patch specific element handlers in the walker whenever possible; ensure it's general; adjust what it can provide to handlers without breaking public API.
 - Don't bloat everything into one file, a reasonable limit is 600 lines.
 - Don't extract assertions in unit tests.
 - Carefully evaluate new public APIs, add only those that are necessary and valuable.
