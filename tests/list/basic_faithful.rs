@@ -86,9 +86,25 @@ fn ordered_lists_start_with_zero_or_negative() {
     };
     let md = convert_faithful_options(html, options).unwrap();
     assert_eq!(
-        "1. Item 1\n2. Item 2\n3. Item 3\n\n1. Item 1\n2. Item 2\n3. Item 3",
+        "0. Item 1\n1. Item 2\n2. Item 3\n\n1. Item 1\n2. Item 2\n3. Item 3",
         md
     )
+}
+
+#[test]
+fn ordered_list_starting_with_zero_round_trips() {
+    assert_eq!(
+        r#"<ol start="0"><li>a</li><li>b</li></ol>"#,
+        round_trip(r#"<ol start="0"><li>a</li><li>b</li></ol>"#).replace('\n', "")
+    );
+    assert_eq!(
+        r#"<ul><li><p>a</p><ol start="0"><li>b</li></ol></li></ul>"#,
+        round_trip(r#"<ul><li>a<ol start="0"><li>b</li></ol></li></ul>"#).replace('\n', "")
+    );
+    assert_eq!(
+        "text",
+        convert_faithful(r#"<ol start="0">text</ol>"#).unwrap()
+    );
 }
 
 #[test]
