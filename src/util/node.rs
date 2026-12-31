@@ -31,6 +31,22 @@ pub(crate) fn is_inside_pre(node: &Node<'_>) -> bool {
     false
 }
 
+pub(crate) fn is_inside_code(node: &Node<'_>) -> bool {
+    let mut current = node.parent();
+    while let Some(parent) = current {
+        if parent.tag_name() == Some("code") {
+            return true;
+        }
+        current = parent.parent();
+    }
+    false
+}
+
+/// Whether `node` is a `<div>` in code, where highlighters write one per line.
+pub(crate) fn is_code_line(node: &Node<'_>) -> bool {
+    node.tag_name() == Some("div") && is_inside_code(node)
+}
+
 /// CommonMark's [HTML block](https://spec.commonmark.org/0.31.2/#html-blocks)
 /// type 1 tag list, the block-level half of [`BLOCK_ELEMENTS`] which ends at
 /// the line holding its closing tag rather than at a blank line.

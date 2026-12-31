@@ -1,6 +1,7 @@
 use crate::{
     element_handler::{Element, HandlerResult, Handlers, element_util::serialize_if_extra_attrs},
     options::{BrStyle, TranslationMode},
+    util::node::is_inside_code,
 };
 
 pub(super) fn br_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
@@ -14,6 +15,11 @@ pub(super) fn br_handler(handlers: &dyn Handlers, element: &Element) -> Option<H
             0
         }
     );
+
+    // Code holds literal text, so the marker of a hard line break would show there.
+    if element.context.literal && is_inside_code(element.node) {
+        return Some("\n".into());
+    }
 
     match handlers.options().br_style {
         BrStyle::TwoSpaces => Some("  \n".into()),

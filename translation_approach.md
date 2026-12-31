@@ -253,7 +253,8 @@ characters, not a break. No encoding of raw HTML survives there, which is why
 all rows of the table use HTML blocks or raw HTML inlines instead of inline code
 spans or code blocks. Adjacent code spans cannot be encoded; for example,
 ``` `a``b` ``` produces a single code span holding `a``b`. The last row shows
-the required serialization in this case.
+the required serialization in this case. `TranslationMode::Pure` writes the code
+anyway, with a `<br>` as a line ending and each `<div>` on lines of its own.
 
 | Description                  | HTML in                                     | Faithful expected                           |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------- |

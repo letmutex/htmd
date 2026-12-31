@@ -16,9 +16,9 @@ use super::{
             escape_html, escape_markdown_inline_special, escape_tilde_runs,
             index_of_markdown_ordered_item_delimiter, is_markdown_atx_heading, push_escaped_ascii,
         },
-        node::is_block_element,
+        node::{is_block_element, is_code_line},
         text::{
-            TrimDocumentWhitespace, compress_whitespace, concat_strings, frame_as_block,
+            TrimDocumentWhitespace, compress_whitespace, concat_strings, end_line, frame_as_block,
             trim_newlines,
         },
     },
@@ -222,6 +222,9 @@ fn walk_element(
     let Some(result) = handlers.handle(node, tag, attrs, 0, context) else {
         return true;
     };
+    if context.literal && result.markdown_translated && is_code_line(node) {
+        end_line(output);
+    }
     if !result.content.is_empty() || tag != "head" {
         append_normalized_content(output, result.content, context.literal);
     }

@@ -25,7 +25,10 @@ use crate::{
     element_handler::element_util::serialize_element_result,
     node::Node,
     options::{Options, TranslationMode},
-    util::text::frame_as_block_owned,
+    util::{
+        node::is_code_line,
+        text::{end_line, frame_as_block_owned},
+    },
 };
 
 use anchor::AnchorElementHandler;
@@ -555,7 +558,12 @@ impl Handlers for ElementHandlers {
 
 fn block_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
     if handlers.options().translation_mode == TranslationMode::Pure {
-        let content = handlers.walk_children_content(element.node, element.context);
+        let mut content = handlers.walk_children_content(element.node, element.context);
+        // The blank lines of a block would show in code.
+        if element.context.literal && is_code_line(element.node) {
+            end_line(&mut content);
+            return Some(content.into());
+        }
         Some(frame_as_block_owned(content).into())
     } else {
         Some(serialize_element_result(handlers, element))
