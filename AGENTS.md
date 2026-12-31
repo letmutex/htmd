@@ -46,33 +46,6 @@ Commenting guide
   fn set_contents(&mut self, contents: String);
   ```
 
-Building and testing
---------------------
-
-`.github/workflows/ci.yaml` gates every pull request on three commands. Run all
-three before reporting a change as working:
-
-```
-cargo build
-cargo clippy -- --deny warnings
-cargo test
-```
-
-Clippy denies warnings, so code which merely compiles does not pass CI.
-
-Formatting belongs to `cargo fmt` (default settings -- there is no
-`rustfmt.toml`); do not hand-align code.
-
-Line endings
-------------
-
-The working tree is CRLF (`core.autocrlf=true`, with no `.gitattributes`).
-Editing a file with a script which reads text and writes it back converts the
-whole file to LF and produces a diff touching every line, so write CRLF back
-explicitly -- in Python, `open(path, "w", newline="\r\n")`. `cargo fmt` has the
-same effect on the files it rewrites. Git normalizes on commit either way, but
-the working tree is left inconsistent.
-
 Code styles
 -----------
 
@@ -83,23 +56,3 @@ Code styles
 - Don't bloat everything into one file, a reasonable limit is 600 lines.
 - Don't extract assertions in unit tests.
 - Carefully evaluate new public APIs, add only those that are necessary and valuable.
-
-Repository layout
------------------
-
-* `src/element_handler/` -- one module per HTML element (`table.rs`, `li.rs`,
-  `pre.rs`, ...), each converting that element to Markdown. `mod.rs` defines the
-  `ElementHandler` trait and the event types; `element_util.rs` holds helpers
-  shared between handlers.
-* `src/util/` -- text, escaping, and Unicode helpers used by the handlers.
-* `src/lib.rs` and `src/options.rs` -- the public API and the conversion
-  options, including `TranslationMode`.
-* `tests/` -- integration tests compiled from `tests/integration.rs` and
-  grouped into feature modules (`table/`, `link/`, ...), split into
-  `<topic>.rs` (pure/default mode) and `<topic>_faithful.rs` (faithful mode). Add cases to the submodule matching the feature
-  and mode.
-* `translation_approach.md` -- the design record for the overall translation
-  approach, organized to mirror the CommonMark spec: how each construct is
-  translated, which HTML has no CommonMark equivalent, and why each fallback was
-  chosen. Read it before changing how an element is translated, and in
-  particular how HTML blocks or raw HTML inlines are emitted.
