@@ -1,7 +1,7 @@
 use htmd::{
     HtmlToMarkdown,
     element_handler::{Element, Handlers},
-    options::{CodeBlockFence, Options},
+    options::{BrStyle, CodeBlockFence, CodeBlockStyle, Options},
 };
 #[cfg(feature = "rcdom")]
 use markup5ever_rcdom::{Node as RcDomNode, NodeData};
@@ -187,5 +187,116 @@ fn span_fallback_in_pre_preserves_newlines() {
     assert_eq!(
         "```\nsudo apt update\nsudo apt install curl\n```",
         converter.convert(html).unwrap()
+    );
+}
+
+/// Text on the line of a closing fence keeps it from closing the block, so the
+/// rest of the document would become code.
+#[test]
+fn code_block_and_copy_button_in_one_pre_are_on_separate_lines() {
+    assert_eq!(
+        "```\nls\n```\n\nCopy\n\nafter",
+        htmd::convert("<pre><code>ls</code><button>Copy</button></pre><p>after</p>").unwrap()
+    );
+    assert_eq!(
+        "```\nls\n```\n\nCopy",
+        htmd::convert("<pre><code>ls</code><!-- c --><button>Copy</button></pre>").unwrap()
+    );
+    assert_eq!(
+        "Copy\n\n```\nls\n```",
+        htmd::convert("<pre><button>Copy</button><code>ls</code></pre>").unwrap()
+    );
+    assert_eq!(
+        "*   ```\n    ls\n    ```\n\n    Copy",
+        htmd::convert("<ul><li><pre><code>ls</code><button>Copy</button></pre></li></ul>").unwrap()
+    );
+    // The `<code>`s without a class are written as one.
+    assert_eq!(
+        "```sh\ncd\n```\n\n```\nls\n```\n\nCopy",
+        htmd::convert(
+            "<pre><code class=\"language-sh\">cd</code>\
+             <code>l</code><code>s</code><button>Copy</button></pre>"
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn text_around_a_code_block_in_one_pre_is_on_separate_lines() {
+    assert_eq!(
+        "$ \n\n```\nls\n```\n\n # list",
+        htmd::convert("<pre>$ <code>ls</code> # list</pre>").unwrap()
+    );
+    assert_eq!(
+        "```\nls\n```\n\n\u{a0}\n\nafter",
+        htmd::convert("<pre><code>ls</code>&nbsp;</pre><p>after</p>").unwrap()
+    );
+    // Four spaces would turn the opening fence into indented code.
+    assert_eq!(
+        "where\n    \n\n```\nls\n```\n\nafter",
+        htmd::convert("<pre>where\n    <code>ls</code></pre><p>after</p>").unwrap()
+    );
+    assert_eq!(
+        "where\n    \n\n```\nls\n```\n\nafter",
+        htmd::convert("<pre>where\n  <!-- c -->  <code>ls</code></pre><p>after</p>").unwrap()
+    );
+    let backslash = HtmlToMarkdown::builder()
+        .options(Options {
+            br_style: BrStyle::Backslash,
+            ..Default::default()
+        })
+        .build();
+    assert_eq!(
+        "```\na\n```\n\n\\\n\n\n```\nb\n```",
+        backslash
+            .convert("<pre><code>a</code><br><code>b</code></pre>")
+            .unwrap()
+    );
+}
+
+/// Indented code has no fence to close, and splitting it would break it.
+#[test]
+fn indented_code_block_stays_on_the_line_of_other_content() {
+    let indented = HtmlToMarkdown::builder()
+        .options(Options {
+            code_block_style: CodeBlockStyle::Indented,
+            ..Default::default()
+        })
+        .build();
+    assert_eq!(
+        "    ls # list",
+        indented
+            .convert("<pre><code>ls</code> # list</pre>")
+            .unwrap()
+    );
+}
+
+#[test]
+fn code_blocks_in_one_pre_are_separate() {
+    assert_eq!(
+        "```mjs\nimport fs from 'fs';\n```\n\n```cjs\nconst fs = require('fs');\n```",
+        htmd::convert(
+            "<pre><input type=\"checkbox\">\
+             <code class=\"language-mjs\">import fs from 'fs';</code>\
+             <code class=\"language-cjs\">const fs = require('fs');</code></pre>"
+        )
+        .unwrap()
+    );
+}
+
+/// Nothing shares a line with the fences here, so no line is added.
+#[test]
+fn code_block_on_lines_of_its_own_in_a_pre_is_unchanged() {
+    assert_eq!(
+        "```\na\n```\n```\nb\n```",
+        htmd::convert("<pre>\n<code>a</code>\n<code>b</code>\n</pre>").unwrap()
+    );
+    assert_eq!(
+        "```\na\n```  \n```\nb\n```",
+        htmd::convert("<pre><code>a</code><br><code>b</code></pre>").unwrap()
+    );
+    assert_eq!(
+        "Copy\n\n```\na\n```\n\nCopy",
+        htmd::convert("<pre><div>Copy</div><code>a</code><div>Copy</div></pre>").unwrap()
     );
 }

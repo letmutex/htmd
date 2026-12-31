@@ -9,10 +9,10 @@ use crate::{
         },
     },
     node::{Node, NodeType},
-    options::{CodeBlockFence, CodeBlockStyle, Options, TranslationMode},
+    options::{BrStyle, CodeBlockFence, CodeBlockStyle, Options, TranslationMode},
     util::{
         escape::has_line_ending,
-        node::{get_node_tag_name, is_inside_pre, parent_tag_name_equals},
+        node::{get_node_tag_name, is_block_element, is_inside_pre, parent_tag_name_equals},
         text::{JoinOnStringIterator, TrimDocumentWhitespace, concat_strings, frame_as_block},
     },
 };
@@ -177,7 +177,92 @@ fn handle_code_block(
         serialize_if_extra_attrs!(handlers, element, 0);
         None
     };
-    Some(format_code_block(&content, language, options).into())
+    let code_block = format_code_block(&content, language, options);
+    if options.code_block_style == CodeBlockStyle::Indented {
+        return Some(code_block.into());
+    }
+    Some(separate_code_block(code_block, element.node, options).into())
+}
+
+/// Moves a fenced code block away from anything else on its lines in the `<pre>`, such
+/// as a second `<code>` or a copy button. Text after a closing
+/// [fence](https://spec.commonmark.org/0.31.2/#fenced-code-blocks) keeps it from
+/// closing the block, which then takes in the rest of the document.
+fn separate_code_block(code_block: String, code: &Node<'_>, options: &Options) -> String {
+    let (first, last) = code.run();
+    let next = last.next_sibling();
+    // The later one of two code blocks separates them.
+    let next_is_code = next.as_ref().and_then(get_node_tag_name) == Some("code");
+    let br_shares_line = options.br_style == BrStyle::Backslash;
+    let previous = first.prev_sibling();
+    let before = ends_with_code_indent(previous.clone())
+        || shares_line(previous, br_shares_line, Node::prev_sibling, |text| {
+            text.rsplit('\n').next()
+        });
+    let after = !next_is_code
+        && shares_line(next, br_shares_line, Node::next_sibling, |text| {
+            text.split('\n').next()
+        });
+    let blank_line = |needed| if needed { "\n\n" } else { "" };
+    concat_strings!(blank_line(before), code_block, blank_line(after))
+}
+
+/// Whether the text up to `sibling` would indent an opening fence so far that it is
+/// [indented code](https://spec.commonmark.org/0.31.2/#indented-code-blocks) instead.
+/// A comment can split that text. Anything but whitespace is left to [`shares_line`].
+fn ends_with_code_indent(mut sibling: Option<Node<'_>>) -> bool {
+    let mut width = 0;
+    while let Some(node) = sibling {
+        if node.tag_name().is_some() {
+            return false;
+        }
+        if let Some(text) = node.text() {
+            let line = text.rsplit('\n').next().unwrap_or_default();
+            if !line.trim_document_whitespace().is_empty() {
+                return false;
+            }
+            width += line.len();
+            if line.contains('\t') || width >= 4 {
+                return true;
+            }
+            if line.len() < text.len() {
+                return false;
+            }
+        }
+        sibling = node.prev_sibling();
+    }
+    false
+}
+
+/// Whether `sibling`, or one behind it in the direction of `advance`, writes to
+/// the line which ends or begins at the code block. `line_of` picks that line
+/// from a text.
+fn shares_line<'a>(
+    mut sibling: Option<Node<'a>>,
+    br_shares_line: bool,
+    advance: impl Fn(&Node<'a>) -> Option<Node<'a>>,
+    line_of: impl Fn(&str) -> Option<&str>,
+) -> bool {
+    while let Some(node) = sibling {
+        if let Some(tag) = node.tag_name() {
+            return if tag == "br" {
+                br_shares_line
+            } else {
+                !is_block_element(tag)
+            };
+        }
+        if let Some(text) = node.text() {
+            let line = line_of(&text).unwrap_or_default();
+            if !line.trim_document_whitespace().is_empty() {
+                return true;
+            }
+            if line.len() < text.len() {
+                return false;
+            }
+        }
+        sibling = advance(&node);
+    }
+    false
 }
 
 fn format_code_block(content: &str, language: Option<&str>, options: &Options) -> String {
