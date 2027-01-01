@@ -320,10 +320,6 @@ fn walk_children_generic<N: DomNode>(
                     curr.with_element(|el_tag, qual_name, attrs| {
                         let synth = SyntheticTextElement {
                             parent: Some(node.as_node()),
-                            run: (
-                                curr.as_node().with_depth(child_depth),
-                                prev.as_node().with_depth(child_depth),
-                            ),
                             tag: el_tag,
                             qual_name,
                             attrs,

@@ -30,7 +30,6 @@ pub(super) fn span_handler(handlers: &dyn Handlers, element: &Element) -> Option
         if let Some(qual_name) = element.node.qual_name() {
             let synth = SyntheticTextElement {
                 parent: element.node.parent(),
-                run: (element.node.clone(), element.node.clone()),
                 tag: element.tag,
                 qual_name,
                 attrs: element.attrs,
