@@ -120,7 +120,9 @@ fn get_ol_content(handlers: &dyn Handlers, element: &Element) -> (String, bool) 
         .attrs
         .iter()
         .find(|attr| &attr.name.local == "start")
-        .map(|attr| attr.value.to_string().parse::<i32>().unwrap_or(1).max(1) as usize)
+        .map(|attr| attr.value.to_string().parse::<i32>().unwrap_or(1))
+        // CommonMark has no negative list numbers.
+        .and_then(|start| usize::try_from(start).ok())
         .unwrap_or(1);
 
     for child in element.node.children().iter() {
@@ -145,22 +147,16 @@ fn get_ol_content(handlers: &dyn Handlers, element: &Element) -> (String, bool) 
         }
     }
 
-    // `start_idx` is one-based, not zero-based
-    let highest_index = start_idx + li_count - 1;
-
-    let mut curr_li_idx = start_idx - 1;
+    let highest_index = (start_idx + li_count).saturating_sub(1);
+    let mut next_li_idx = start_idx;
 
     let capacity = buffer.iter().map(|content| content.text.len()).sum();
     let mut contents = String::with_capacity(capacity);
     for content in buffer {
         let rendered = if content.is_li {
-            curr_li_idx += 1;
-            add_ol_li_marker(
-                handlers.options(),
-                &content.text,
-                curr_li_idx,
-                highest_index,
-            )
+            let li_idx = next_li_idx;
+            next_li_idx += 1;
+            add_ol_li_marker(handlers.options(), &content.text, li_idx, highest_index)
         } else {
             content.text
         };
