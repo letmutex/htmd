@@ -256,15 +256,6 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The first and last elements this node stands for: a merged run's ends, or
-    /// the node itself.
-    pub(crate) fn run(&self) -> (Node<'a>, Node<'a>) {
-        match &self.inner {
-            NodeInner::SyntheticElement(synth) => synth.run.clone(),
-            _ => (self.clone(), self.clone()),
-        }
-    }
-
     /// The first direct child node, if any.
     #[inline]
     pub fn first_child(&self) -> Option<Node<'a>> {

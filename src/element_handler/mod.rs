@@ -23,7 +23,7 @@ mod tr;
 use crate::{
     dom_walker::walk_node,
     element_handler::element_util::serialize_element_result,
-    node::Node,
+    node::{Node, NodeType},
     options::{Options, TranslationMode},
     util::text::frame_as_block_owned,
 };
@@ -532,7 +532,14 @@ impl Handlers for ElementHandlers {
 
     fn handle(&self, node: &Node<'_>, context: Context) -> Option<HandlerResult> {
         let mut output = String::new();
-        let markdown_translated = walk_node(node, &mut output, self, None, true, context);
+        // This is bad, but it will be kept until a further redesign has landed
+        let parent = if context.literal && node.node_type() == NodeType::Text {
+            node.parent()
+        } else {
+            None
+        };
+        let parent_tag = parent.as_ref().and_then(Node::tag_name);
+        let markdown_translated = walk_node(node, &mut output, self, parent_tag, true, context);
         Some(HandlerResult {
             content: output,
             markdown_translated,

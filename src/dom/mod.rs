@@ -13,8 +13,6 @@ use crate::node::{Node, NodeType};
 #[derive(Clone)]
 pub(crate) struct SyntheticTextElement<'a> {
     pub(crate) parent: Option<Node<'a>>,
-    /// The first and last of the elements this one stands for.
-    pub(crate) run: (Node<'a>, Node<'a>),
     pub(crate) tag: &'a str,
     pub(crate) qual_name: &'a QualName,
     pub(crate) attrs: &'a [Attribute],

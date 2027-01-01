@@ -9,10 +9,10 @@ use crate::{
         },
     },
     node::{Node, NodeType},
-    options::{BrStyle, CodeBlockFence, CodeBlockStyle, Options, TranslationMode},
+    options::{CodeBlockFence, CodeBlockStyle, Options, TranslationMode},
     util::{
         escape::has_line_ending,
-        node::{get_node_tag_name, is_block_element, is_inside_pre, parent_tag_name_equals},
+        node::{get_node_tag_name, is_inside_pre, parent_tag_name_equals},
         text::{JoinOnStringIterator, TrimDocumentWhitespace, concat_strings, frame_as_block},
     },
 };
@@ -36,6 +36,10 @@ fn handle_pre(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResul
 
     let options = handlers.options();
     let is_pure = options.translation_mode == TranslationMode::Pure;
+    let child_context = Context {
+        literal: true,
+        ..element.context
+    };
 
     if is_pure
         && options.bare_pre_as_code_block
@@ -44,10 +48,6 @@ fn handle_pre(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResul
         && !is_inside_pre(element.node)
         && !has_code_block_descendant(element.node)
     {
-        let child_context = Context {
-            literal: true,
-            ..element.context
-        };
         // Walk direct children here rather than via `walk_children` so direct
         // text nodes skip `dom_walker`'s bare-`<pre>` fence escaping while
         // unwrapped `<pre>` paths keep it intact.
@@ -66,53 +66,88 @@ fn handle_pre(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResul
         return Some(frame_as_block(&code_block).into());
     }
 
-    // The only faithful translation for this is from
-    // `<pre><code>blah</code></pre>` to a code block. So, check that this node
-    // has only one element, a pure `<code>` element. Cases:
-    //
-    // 1.  We're in pure translation mode. No special treatment.
-    // 2.  We're in faithful mode:
-    //     1.  The child is pure, consists of one element which is a code tag.
-    //         No special treatment.
-    //     2.  All other cases: produce HTML.
-    let is_simple_code_block = {
-        let children_view = element.node.children();
-        let mut children = children_view.iter();
-        children.next().is_some_and(|first| {
-            children.next().is_none() && get_node_tag_name(&first) == Some("code")
-        })
-    };
+    let children = element.node.children();
+    let mut iter = children.iter();
+    let first_code = iter.position(|child| child.tag_name() == Some("code"));
+    let is_simple_code_block = first_code == Some(0) && iter.next().is_none();
+    if !is_pure && !is_simple_code_block {
+        return Some(serialize_element_result(handlers, element));
+    }
 
-    if is_pure || is_simple_code_block {
-        let result = handlers.walk_children(
-            element.node,
-            Context {
-                literal: true,
-                ..element.context
-            },
-        );
-
+    let content = if first_code.is_some() && !is_simple_code_block {
+        render_mixed_pre(handlers, element.node, child_context)
+    } else {
+        let result = handlers.walk_children(element.node, child_context);
         serialize_when_faithful!(
             handlers,
             !result.markdown_translated,
             serialize_element(handlers, element)
         );
+        result.content
+    };
 
-        let skip_framing = is_pure
-            && options.bare_pre_as_code_block
-            && element.context.literal
-            && parent_tag_name_equals(element.node, &["pre"])
-            && element.node.prev_sibling().is_none()
-            && element.node.next_sibling().is_none();
-        let content = if skip_framing {
-            result.content
-        } else {
-            frame_as_block(&result.content)
-        };
-        Some(content.into())
+    let skip_framing = is_pure
+        && options.bare_pre_as_code_block
+        && element.context.literal
+        && parent_tag_name_equals(element.node, &["pre"])
+        && element.node.prev_sibling().is_none()
+        && element.node.next_sibling().is_none();
+    let content = if skip_framing {
+        content
     } else {
-        Some(serialize_element_result(handlers, element))
+        frame_as_block(&content)
+    };
+    Some(content.into())
+}
+
+/// Render direct children separately so adjacent `<code>` blocks stay distinct.
+fn render_mixed_pre(handlers: &dyn Handlers, pre: &Node<'_>, context: Context) -> String {
+    let fenced = handlers.options().code_block_style == CodeBlockStyle::Fenced;
+    let mut output = String::new();
+    let mut code_end = None;
+
+    for child in pre.children().iter() {
+        let Some(result) = handlers.handle(&child, context) else {
+            continue;
+        };
+        let content = result.content;
+        if content.is_empty() {
+            continue;
+        }
+
+        // A custom code handler may have emitted ordinary text.
+        let is_block = child.tag_name() == Some("code")
+            && if fenced {
+                content.starts_with("```") || content.starts_with("~~~")
+            } else {
+                content.starts_with("    ")
+            };
+        if is_block {
+            if code_end.is_some() || fenced && needs_fence_separator(&output) {
+                output.push_str("\n\n");
+            }
+            output.push_str(&content);
+            code_end = Some(output.len());
+        } else {
+            // Spaces and tabs may follow a closing fence until the first line ending.
+            if let Some(end) = code_end
+                && let Some(next) = content.trim_start_matches([' ', '\t']).chars().next()
+            {
+                code_end = None;
+                if fenced && !matches!(next, '\r' | '\n') {
+                    output.insert_str(end, "\n\n");
+                }
+            }
+            output.push_str(&content);
+        }
     }
+    output
+}
+
+/// Allow up to three spaces before a fence and keep a backslash break on its own.
+fn needs_fence_separator(output: &str) -> bool {
+    let line = output.rsplit('\n').next().unwrap_or_default();
+    line.len() > 3 || !line.trim_matches(' ').is_empty() || output.ends_with("\\\n")
 }
 
 fn has_code_block_descendant(node: &Node<'_>) -> bool {
@@ -177,92 +212,7 @@ fn handle_code_block(
         serialize_if_extra_attrs!(handlers, element, 0);
         None
     };
-    let code_block = format_code_block(&content, language, options);
-    if options.code_block_style == CodeBlockStyle::Indented {
-        return Some(code_block.into());
-    }
-    Some(separate_code_block(code_block, element.node, options).into())
-}
-
-/// Moves a fenced code block away from anything else on its lines in the `<pre>`, such
-/// as a second `<code>` or a copy button. Text after a closing
-/// [fence](https://spec.commonmark.org/0.31.2/#fenced-code-blocks) keeps it from
-/// closing the block, which then takes in the rest of the document.
-fn separate_code_block(code_block: String, code: &Node<'_>, options: &Options) -> String {
-    let (first, last) = code.run();
-    let next = last.next_sibling();
-    // The later one of two code blocks separates them.
-    let next_is_code = next.as_ref().and_then(get_node_tag_name) == Some("code");
-    let br_shares_line = options.br_style == BrStyle::Backslash;
-    let previous = first.prev_sibling();
-    let before = ends_with_code_indent(previous.clone())
-        || shares_line(previous, br_shares_line, Node::prev_sibling, |text| {
-            text.rsplit('\n').next()
-        });
-    let after = !next_is_code
-        && shares_line(next, br_shares_line, Node::next_sibling, |text| {
-            text.split('\n').next()
-        });
-    let blank_line = |needed| if needed { "\n\n" } else { "" };
-    concat_strings!(blank_line(before), code_block, blank_line(after))
-}
-
-/// Whether the text up to `sibling` would indent an opening fence so far that it is
-/// [indented code](https://spec.commonmark.org/0.31.2/#indented-code-blocks) instead.
-/// A comment can split that text. Anything but whitespace is left to [`shares_line`].
-fn ends_with_code_indent(mut sibling: Option<Node<'_>>) -> bool {
-    let mut width = 0;
-    while let Some(node) = sibling {
-        if node.tag_name().is_some() {
-            return false;
-        }
-        if let Some(text) = node.text() {
-            let line = text.rsplit('\n').next().unwrap_or_default();
-            if !line.trim_document_whitespace().is_empty() {
-                return false;
-            }
-            width += line.len();
-            if line.contains('\t') || width >= 4 {
-                return true;
-            }
-            if line.len() < text.len() {
-                return false;
-            }
-        }
-        sibling = node.prev_sibling();
-    }
-    false
-}
-
-/// Whether `sibling`, or one behind it in the direction of `advance`, writes to
-/// the line which ends or begins at the code block. `line_of` picks that line
-/// from a text.
-fn shares_line<'a>(
-    mut sibling: Option<Node<'a>>,
-    br_shares_line: bool,
-    advance: impl Fn(&Node<'a>) -> Option<Node<'a>>,
-    line_of: impl Fn(&str) -> Option<&str>,
-) -> bool {
-    while let Some(node) = sibling {
-        if let Some(tag) = node.tag_name() {
-            return if tag == "br" {
-                br_shares_line
-            } else {
-                !is_block_element(tag)
-            };
-        }
-        if let Some(text) = node.text() {
-            let line = line_of(&text).unwrap_or_default();
-            if !line.trim_document_whitespace().is_empty() {
-                return true;
-            }
-            if line.len() < text.len() {
-                return false;
-            }
-        }
-        sibling = advance(&node);
-    }
-    false
+    Some(format_code_block(&content, language, options).into())
 }
 
 fn format_code_block(content: &str, language: Option<&str>, options: &Options) -> String {
